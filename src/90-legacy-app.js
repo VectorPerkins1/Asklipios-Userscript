@@ -113,7 +113,8 @@
         'SURGERY_DESCRIPTIONS',
         'XRAY_EXAMS',
         'POSTOP_XRAY_TYPES',
-        'POSTOP_XRAY_EXAMS'
+        'POSTOP_XRAY_EXAMS',
+        'ODIGIES_TEMPLATES'
     ];
 
     const missingDataKeys = requiredDataKeys.filter(key =>
@@ -141,7 +142,8 @@
         SURGERY_DESCRIPTIONS,
         XRAY_EXAMS,
         POSTOP_XRAY_TYPES,
-        POSTOP_XRAY_EXAMS
+        POSTOP_XRAY_EXAMS,
+        ODIGIES_TEMPLATES
     } = A.data;
 
     A.modules = A.modules || {};
