@@ -1111,6 +1111,29 @@
     function extractPatientDetails(doc) {
         const bodyText = String(doc.body?.textContent || '').replace(/\s+/g, ' ');
         const age = ageYearsFromText(bodyText);
+        // Age from the patient-record date of birth, when the record carries no
+        // readable age text (typical Greek hospital records show only DOB).
+        const birthDate = findValueByLabels(doc, [
+            'ημερομηνία γέννησης',
+            'ημ/νία γέννησης',
+            'γέννηση',
+            'date of birth',
+            'DOB'
+        ]);
+        const ageFromBirth = birthDate ? ageYearsFromBirthDate(birthDate) : '';
+        let admissionDate = normalizeDate(findValueByLabels(doc, [
+            'ημερομηνία εισαγωγής',
+            'ημ/νία εισαγωγής',
+            'εισαγωγή'
+        ]));
+        // Stable anchors: the date immediately after the label, not any date in
+        // the record (a birth date earlier in the page would win otherwise).
+        const surgeryDate = findValueByLabels(doc, [
+            'ημερομηνία επέμβασης',
+            'ημερομηνία πρακτικού',
+            'πρακτικό χειρουργείου',
+            'ημερομηνία χειρουργείου'
+        ]);
         let incident = findValueByLabels(doc, [
             'κύρια διάγνωση',
             'διάγνωση εισαγωγής',
@@ -1123,24 +1146,15 @@
             incident = icdText?.[0]?.trim() || '';
         }
         return {
-            age,
-            admissionDate: normalizeDate(findValueByLabels(doc, [
-                'ημερομηνία εισαγωγής',
-                'ημ/νία εισαγωγής',
-                'εισαγωγή'
-            ])),
+            age: age || ageFromBirth,
+            admissionDate,
             incident,
             doctor: findValueByLabels(doc, [
-                'θεράπων ιατρός',
+                'θεράπος ιατρός',
                 'θεράπων',
                 'υπεύθυνος ιατρός'
             ]),
-            surgeryDate: extractDateNearLabels(doc, [
-                'ημερομηνία χειρουργείου',
-                'ημερομηνία επέμβασης',
-                'ημερομηνία πρακτικού',
-                'πρακτικό χειρουργείου'
-            ])
+            surgeryDate
         };
     }
 
