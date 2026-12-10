@@ -542,6 +542,9 @@
                 Ιατρική Καρτέλα
             </button>
 
+            <button type="button" id="lab-medical-instructions" style="width:100%;margin-top:8px;background:#d9eaf7;">Ιατρικές οδηγίες</button>
+            <button type="button" id="lab-medications" style="width:100%;margin-top:8px;background:#d9ead3;">Φάρμακα</button>
+
             <button id="lab-daily-overview" style="width:100%;margin-top:8px;background:#d9eaf7;">
                 Ημερήσια Επισκόπηση
             </button>
@@ -574,6 +577,11 @@
         doc.getElementById("lab-admission-package").onclick = openAdmissionPanel;
         doc.getElementById("lab-postop-xrays").onclick = openPostopXrayPanel;
         doc.getElementById("lab-medical-card").onclick = openMedicalCardPanel;
+        doc.getElementById("lab-medical-instructions").onclick = () => alert("Η νέα καρτέλα ιατρικών οδηγιών θα προστεθεί σε επόμενο βήμα.");
+        doc.getElementById("lab-medications").onclick = () => {
+            if (A.medications?.open) A.medications.open();
+            else alert("Το module φαρμάκων δεν έχει φορτωθεί.");
+        };
         doc.getElementById("lab-daily-overview").onclick = () => {
             if (A.dailyOverview?.open) {
                 A.dailyOverview.open();
