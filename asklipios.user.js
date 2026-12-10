@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.16.0
+// @version      0.16.1
 // @description  Modular tools for the Asklipios hospital system
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -14,11 +14,13 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/30-xray-data.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/35-data-registry.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/22-clinical-catalog.js?v=0.16.0
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/90-legacy-app.js?v=0.16.0
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/90-legacy-app.js?v=0.16.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/60-odigies.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/55-daily-overview.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/45-settings-ui.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/46-clinical-settings-ui.js?v=0.16.0
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/26-medications-catalog.js?v=0.16.1
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/65-medications.js?v=0.16.1
 // @run-at       document-idle
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -29,7 +31,7 @@
 (function () {
     'use strict';
 
-    console.log('Asklipios Modular loader 0.16.0 loaded');
+    console.log('Asklipios Modular loader 0.16.1 loaded');
     console.log('Loaded modules:', window.Asklipios?.modules);
 })();
 
