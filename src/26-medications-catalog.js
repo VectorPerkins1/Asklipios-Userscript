@@ -9,7 +9,9 @@
     "active": "Apixaban",
     "dose": "5 mg ή 2.5 mg",
     "frequency": "2",
-    "comments": ""
+    "comments": "",
+    "id": "eliquis",
+    "packages": []
   },
   {
     "category": "Αντιπηκτικά",
@@ -17,7 +19,9 @@
     "active": "Rivaroxaban",
     "dose": "20 mg ή 15 mg ή 2.5 mg",
     "frequency": "1 ή 2",
-    "comments": ""
+    "comments": "",
+    "id": "xarelto",
+    "packages": []
   },
   {
     "category": "Αντιπηκτικά",
@@ -25,7 +29,9 @@
     "active": "Dabigatran",
     "dose": "150 mg ή 110 mg ή 75 mg",
     "frequency": "2 ή 1",
-    "comments": ""
+    "comments": "",
+    "id": "pradaxa",
+    "packages": []
   },
   {
     "category": "Αντιπηκτικά",
@@ -33,7 +39,9 @@
     "active": "Acenocoumarol",
     "dose": "1 mg / 2 mg / 4 mg εξατομικευμένα",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "sintrom",
+    "packages": []
   },
   {
     "category": "Αντιαιμοπεταλιακά",
@@ -41,7 +49,9 @@
     "active": "Acetylsalicylic Acid",
     "dose": "100 mg ή 75 mg ή 160 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "salospir",
+    "packages": []
   },
   {
     "category": "Αντιαιμοπεταλιακά",
@@ -49,7 +59,9 @@
     "active": "Clopidogrel",
     "dose": "75 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "plavix",
+    "packages": []
   },
   {
     "category": "Αντιαιμοπεταλιακά",
@@ -57,7 +69,9 @@
     "active": "Clopidogrel + Aspirin",
     "dose": "75 mg / 75 mg ή 75 mg / 100 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "duoplavin",
+    "packages": []
   },
   {
     "category": "Αντιαιμοπεταλιακά",
@@ -65,7 +79,9 @@
     "active": "Ticagrelor",
     "dose": "90 mg ή 60 mg",
     "frequency": "2",
-    "comments": ""
+    "comments": "",
+    "id": "brilique",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -73,7 +89,9 @@
     "active": "Enalapril",
     "dose": "5 mg / 10 mg / 20 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "renitec",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -81,7 +99,9 @@
     "active": "Perindopril",
     "dose": "5 mg ή 10 mg ή 2.5 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "coversyl",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -89,7 +109,9 @@
     "active": "Ramipril",
     "dose": "2.5 mg / 5 mg / 10 mg",
     "frequency": "1 ή 2",
-    "comments": ""
+    "comments": "",
+    "id": "triatec",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -97,7 +119,9 @@
     "active": "Losartan",
     "dose": "50 mg ή 100 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "cozaar",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -105,7 +129,9 @@
     "active": "Valsartan",
     "dose": "80 mg / 160 mg / 320 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "diovan",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -113,7 +139,9 @@
     "active": "Irbesartan",
     "dose": "150 mg ή 300 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "aprovel",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -121,7 +149,9 @@
     "active": "Telmisartan",
     "dose": "40 mg ή 80 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "micardis",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -129,7 +159,9 @@
     "active": "Amlodipine",
     "dose": "5 mg ή 10 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "norvasc",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -137,7 +169,9 @@
     "active": "Nifedipine",
     "dose": "30 mg ή 60 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "adalat",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -145,7 +179,9 @@
     "active": "Bisoprolol",
     "dose": "5 mg ή 10 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "concor",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -153,7 +189,9 @@
     "active": "Furosemide",
     "dose": "40 mg ή 20 mg",
     "frequency": "1 ή 2",
-    "comments": ""
+    "comments": "",
+    "id": "lasix",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -161,7 +199,9 @@
     "active": "Indapamide",
     "dose": "1.5 mg ή 2.5 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "fludex",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -169,7 +209,9 @@
     "active": "Perindopril + Amlodipine",
     "dose": "5 mg / 5 mg ή 10 mg / 5 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "coveram",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -177,7 +219,9 @@
     "active": "Valsartan + Amlodipine",
     "dose": "5 mg / 80 mg ή 5 mg / 160 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "exforge",
+    "packages": []
   },
   {
     "category": "Αντιυπερτασικά",
@@ -185,7 +229,9 @@
     "active": "Enalapril + HCTZ",
     "dose": "20 mg / 12.5 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "co-renitec",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -193,7 +239,9 @@
     "active": "Metformin",
     "dose": "500 mg / 850 mg / 1000 mg",
     "frequency": "2 έως 3",
-    "comments": ""
+    "comments": "",
+    "id": "glucophage",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -201,7 +249,9 @@
     "active": "Metformin",
     "dose": "500 mg / 850 mg / 1000 mg",
     "frequency": "2 έως 3",
-    "comments": ""
+    "comments": "",
+    "id": "glucofree",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -209,7 +259,9 @@
     "active": "Gliclazide",
     "dose": "30 mg ή 60 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "diamicron mr",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -217,7 +269,9 @@
     "active": "Glimepiride",
     "dose": "1 mg έως 4 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "amaryl",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -225,7 +279,9 @@
     "active": "Sitagliptin",
     "dose": "100 mg ή 50 mg ή 25 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "januvia",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -233,7 +289,9 @@
     "active": "Vildagliptin",
     "dose": "50 mg",
     "frequency": "1 ή 2",
-    "comments": ""
+    "comments": "",
+    "id": "galvus",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -241,7 +299,9 @@
     "active": "Empagliflozin",
     "dose": "10 mg ή 25 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "jardiance",
+    "packages": []
   },
   {
     "category": "Σακχαροδιαβητικά",
@@ -249,7 +309,9 @@
     "active": "Dapagliflozin",
     "dose": "10 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "forxiga",
+    "packages": []
   },
   {
     "category": "ΔΛΔ",
@@ -257,7 +319,9 @@
     "active": "Atorvastatin",
     "dose": "10 mg έως 80 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "lipitor",
+    "packages": []
   },
   {
     "category": "ΔΛΔ",
@@ -265,7 +329,9 @@
     "active": "Simvastatin",
     "dose": "10 mg έως 40 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "zocor",
+    "packages": []
   },
   {
     "category": "ΔΛΔ",
@@ -273,7 +339,9 @@
     "active": "Rosuvastatin",
     "dose": "5 mg έως 20 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "crestor",
+    "packages": []
   },
   {
     "category": "ΔΛΔ",
@@ -281,7 +349,9 @@
     "active": "Ezetimibe",
     "dose": "10 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "ezetrol",
+    "packages": []
   },
   {
     "category": "ΔΛΔ",
@@ -289,7 +359,9 @@
     "active": "Atorvastatin + Ezetimibe",
     "dose": "10 mg / 10 mg ή 10 mg / 20 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "liptruzet",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -297,7 +369,9 @@
     "active": "Levothyroxine",
     "dose": "50 mcg έως 200 mcg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "t4 / thyrohormone",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -305,7 +379,9 @@
     "active": "Alprazolam",
     "dose": "0.25 mg ή 0.5 mg",
     "frequency": "2 ή 3",
-    "comments": ""
+    "comments": "",
+    "id": "xanax",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -313,7 +389,9 @@
     "active": "Esomeprazole",
     "dose": "20 mg ή 40 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "nexium",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -321,7 +399,9 @@
     "active": "Omeprazole",
     "dose": "20 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "losec",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -329,7 +409,9 @@
     "active": "Pantoprazole",
     "dose": "20 mg ή 40 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "controloc",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -337,7 +419,9 @@
     "active": "Paracetamol",
     "dose": "500 mg ή 1000 mg",
     "frequency": "έως 4",
-    "comments": ""
+    "comments": "",
+    "id": "depon",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -345,7 +429,9 @@
     "active": "Ibuprofen",
     "dose": "200 mg έως 600 mg",
     "frequency": "3 ή 4",
-    "comments": ""
+    "comments": "",
+    "id": "brufen",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -353,7 +439,9 @@
     "active": "Diclofenac",
     "dose": "25 mg έως 75 mg",
     "frequency": "2 ή 3",
-    "comments": ""
+    "comments": "",
+    "id": "voltaren",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -361,7 +449,9 @@
     "active": "Tramadol",
     "dose": "50 mg ή 100 mg",
     "frequency": "2",
-    "comments": ""
+    "comments": "",
+    "id": "tramal",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -369,7 +459,9 @@
     "active": "Sertraline",
     "dose": "50 mg έως 200 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "zoloft",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -377,7 +469,9 @@
     "active": "Paroxetine",
     "dose": "20 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "seroxat",
+    "packages": []
   },
   {
     "category": "Άλλα",
@@ -385,7 +479,9 @@
     "active": "Amoxicillin",
     "dose": "500 mg ή 1 g",
     "frequency": "3 ή 2",
-    "comments": ""
+    "comments": "",
+    "id": "amoxil",
+    "packages": []
   },
   {
     "category": "πακέτο ΤΕΠ",
@@ -393,7 +489,12 @@
     "active": "Ceftriaxone",
     "dose": "1 gr (IV)",
     "frequency": "3",
-    "comments": ""
+    "comments": "",
+    "id": "apotel",
+    "packages": [
+      "tep",
+      "regular"
+    ]
   },
   {
     "category": "πακέτο ΤΕΠ",
@@ -401,7 +502,12 @@
     "active": "Tramadol",
     "dose": "50 mg ή 100 mg (IV)",
     "frequency": "3",
-    "comments": "επι πόνου εώς 3 φορές την ημέρα"
+    "comments": "επι πόνου εώς 3 φορές την ημέρα",
+    "id": "tramal iv",
+    "packages": [
+      "tep",
+      "regular"
+    ]
   },
   {
     "category": "πακέτο ΤΕΠ",
@@ -409,7 +515,12 @@
     "active": "Ondansetron",
     "dose": "4 mg (αμπούλα)",
     "frequency": "2",
-    "comments": "επι ναυτίας εώς 2 φορές ανά ημέρα"
+    "comments": "επι ναυτίας εώς 2 φορές ανά ημέρα",
+    "id": "ondasetron",
+    "packages": [
+      "tep",
+      "regular"
+    ]
   },
   {
     "category": "πακέτο ΤΕΠ",
@@ -417,7 +528,12 @@
     "active": "Ranitidine",
     "dose": "40 mg",
     "frequency": "1",
-    "comments": ""
+    "comments": "",
+    "id": "lordin",
+    "packages": [
+      "tep",
+      "regular"
+    ]
   },
   {
     "category": "πακέτο ΤΕΠ",
@@ -425,7 +541,12 @@
     "active": "Ringer Lactate",
     "dose": "1 lt",
     "frequency": "2",
-    "comments": ""
+    "comments": "",
+    "id": "l/r",
+    "packages": [
+      "tep",
+      "regular"
+    ]
   },
   {
     "category": "πακέτο ΤΕΠ",
@@ -433,47 +554,11 @@
     "active": "Bemiparin sodium",
     "dose": "3,500 IU (0,2 ml)",
     "frequency": "1",
-    "comments": ""
-  },
-  {
-    "category": "πακέτο Τακτικών",
-    "name": "Apotel",
-    "active": "Ceftriaxone",
-    "dose": "1 gr (IV)",
-    "frequency": "3",
-    "comments": ""
-  },
-  {
-    "category": "πακέτο Τακτικών",
-    "name": "Tramal IV",
-    "active": "Tramadol",
-    "dose": "50 mg ή 100 mg (IV)",
-    "frequency": "3",
-    "comments": "επι πόνου εώς 3 φορές την ημέρα"
-  },
-  {
-    "category": "πακέτο Τακτικών",
-    "name": "Ondasetron",
-    "active": "Ondansetron",
-    "dose": "4 mg (αμπούλα)",
-    "frequency": "2",
-    "comments": "επι ναυτίας εώς 2 φορές ανά ημέρα"
-  },
-  {
-    "category": "πακέτο Τακτικών",
-    "name": "Lordin",
-    "active": "Ranitidine",
-    "dose": "40 mg",
-    "frequency": "1",
-    "comments": ""
-  },
-  {
-    "category": "πακέτο Τακτικών",
-    "name": "L/R",
-    "active": "Ringer Lactate",
-    "dose": "1 lt",
-    "frequency": "2",
-    "comments": ""
+    "comments": "",
+    "id": "ιvor",
+    "packages": [
+      "tep"
+    ]
   },
   {
     "category": "πακέτο Τακτικών",
@@ -481,7 +566,11 @@
     "active": "Paracetamol",
     "dose": "500 mg",
     "frequency": "3",
-    "comments": ""
+    "comments": "",
+    "id": "combogesic",
+    "packages": [
+      "regular"
+    ]
   },
   {
     "category": "πακέτο Τακτικών",
@@ -489,7 +578,11 @@
     "active": "Dipyridamole",
     "dose": "40 mg",
     "frequency": "2",
-    "comments": ""
+    "comments": "",
+    "id": "dynastat",
+    "packages": [
+      "regular"
+    ]
   },
   {
     "category": "Αντιβιώσεις",
@@ -497,7 +590,9 @@
     "active": "Cefoxitin",
     "dose": "2 gr",
     "frequency": "3",
-    "comments": ""
+    "comments": "",
+    "id": "mefoxil",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -505,7 +600,9 @@
     "active": "Amikacin",
     "dose": "1 gr",
     "frequency": "1",
-    "comments": "έως και 1η ΜΤΧ"
+    "comments": "έως και 1η ΜΤΧ",
+    "id": "briklin",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -513,7 +610,9 @@
     "active": "Ciprofloxacin",
     "dose": "400 mg",
     "frequency": "2",
-    "comments": ""
+    "comments": "",
+    "id": "ciproxin",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -521,7 +620,9 @@
     "active": "Clindamycin",
     "dose": "600 mg",
     "frequency": "3",
-    "comments": ""
+    "comments": "",
+    "id": "dalacin",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -529,7 +630,9 @@
     "active": "Cefuroxime",
     "dose": "750 mg ή 1,5 gr",
     "frequency": "3",
-    "comments": ""
+    "comments": "",
+    "id": "zinacef",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -537,7 +640,9 @@
     "active": "Daptomycin",
     "dose": "",
     "frequency": "",
-    "comments": ""
+    "comments": "",
+    "id": "cubicin",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -545,7 +650,9 @@
     "active": "Ceftriaxone",
     "dose": "",
     "frequency": "",
-    "comments": ""
+    "comments": "",
+    "id": "rocephin",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -553,7 +660,9 @@
     "active": "Moxifloxacin",
     "dose": "",
     "frequency": "",
-    "comments": ""
+    "comments": "",
+    "id": "avelox",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -561,7 +670,9 @@
     "active": "Meropenem",
     "dose": "",
     "frequency": "",
-    "comments": ""
+    "comments": "",
+    "id": "meronem",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -569,7 +680,9 @@
     "active": "Ceftaroline",
     "dose": "",
     "frequency": "",
-    "comments": ""
+    "comments": "",
+    "id": "tozocin",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -577,7 +690,9 @@
     "active": "Colistin",
     "dose": "",
     "frequency": "",
-    "comments": ""
+    "comments": "",
+    "id": "targocid",
+    "packages": []
   },
   {
     "category": "Αντιβιώσεις",
@@ -585,8 +700,29 @@
     "active": "Vancomycin",
     "dose": "",
     "frequency": "",
-    "comments": ""
+    "comments": "",
+    "id": "voncon",
+    "packages": []
   }
 ];
+    A.data.MEDICATION_PACKAGES = {
+  "tep": [
+    "apotel",
+    "tramal iv",
+    "ondasetron",
+    "lordin",
+    "l/r",
+    "ιvor"
+  ],
+  "regular": [
+    "apotel",
+    "tramal iv",
+    "ondasetron",
+    "lordin",
+    "l/r",
+    "combogesic",
+    "dynastat"
+  ]
+};
     A.modules.medicationsCatalog = { loaded: true };
 })();
