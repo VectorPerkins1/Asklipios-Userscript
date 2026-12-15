@@ -2,58 +2,248 @@
     'use strict';
     if (window !== window.top) return;
     const A = window.Asklipios;
-    if (!A?.runtime || !A?.data?.MEDICATION_CATALOG) return;
-    const catalog = A.data.MEDICATION_CATALOG;
-    const packages = A.data.MEDICATION_PACKAGES;
-    const labels = catalog.map(m => `${m.name} — ${m.active}`);
-    function open() {
+    if (!A?.runtime) return;
+
+    // This workflow is deliberately a memory-only preview. It never writes to
+    // storage, calls an endpoint, signs an order, or parses a note for drugs.
+    let active = null;
+    const fields = [
+        ['name', 'Σκεύασμα / δραστική'], ['strength', 'Μορφή / περιεκτικότητα'],
+        ['route', 'Οδός'], ['dose', 'Δόση / μονάδα'],
+        ['schedule', 'Συχνότητα / ωράριο'], ['duration', 'Διάρκεια / λήξη'],
+        ['comments', 'Σχόλια (προαιρετικά)']
+    ];
+    const required = fields.slice(0, -1);
+
+    function getContext() {
         const doc = A.runtime.getNursingFrame()?.document;
-        if (!doc) return;
+        if (!doc?.body) return { error: 'Δεν βρέθηκε η νοσηλευτική καρτέλα.' };
         const patients = A.runtime.getSelectedPatientsFull();
-        if (patients.length !== 1) return alert('Επίλεξε ακριβώς έναν ασθενή.');
-        if (doc.getElementById('medication-panel')) return;
-        const patient = patients[0];
-        const getSigner = () => { const s = doc.getElementById('lab-doctor'); return {name:s?.value || '', id:s?.selectedOptions?.[0]?.dataset.doctorId || ''}; };
-        const samePatient = () => { const p=A.runtime.getSelectedPatientsFull(); return p.length===1 && String(p[0].encounterNr)===String(patient.encounterNr); };
-        if (!getSigner().id) return alert('Επίλεξε υπογράφοντα ιατρό στο κυρίως πάνελ.');
-        const panel = doc.createElement('div'); panel.id='medication-panel';
-        panel.style.cssText='position:fixed;top:3vh;left:50%;transform:translateX(-50%);width:min(1450px,96vw);max-height:94vh;overflow:auto;z-index:999999999;background:#fff;color:#263238;border:1px solid #aab7c4;border-radius:10px;box-shadow:0 12px 40px #0005;font:13px Arial;box-sizing:border-box';
-        panel.innerHTML=`<style>
-        #medication-panel *{box-sizing:border-box} #medication-panel button,#medication-panel select,#medication-panel input{font:inherit} #medication-panel button{cursor:pointer;border:1px solid #aab7c4;border-radius:5px;padding:8px 12px;background:#fff;color:#263238} #medication-panel table{width:100%;min-width:1050px;table-layout:fixed;border-collapse:collapse} #medication-panel th{text-align:left;padding:12px 8px;background:#eaf2f8;border-bottom:2px solid #aab7c4} #medication-panel td{padding:14px 8px;border-bottom:1px solid #bdc9d2;vertical-align:middle} #medication-panel tbody tr:nth-child(even){background:#f4f7fa} #medication-panel td input,#medication-panel td select{width:100%;min-width:0;height:36px;border:1px solid #aab7c4;border-radius:5px;padding:6px;background:white;color:#263238} #medication-panel td input:focus,#medication-panel td select:focus{outline:2px solid #8bb9dc} #medication-panel [data-remove]{color:#a52a2a;padding:6px 9px}
-        </style><header style="padding:14px 18px;background:#eaf2f8;border-bottom:1px solid #aab7c4;display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">Φάρμακα</b><button type="button" data-close>✕ Κλείσιμο</button></header>
-        <section style="padding:16px 18px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><b data-patient></b><span>Υπογράφων ιατρός: <strong data-signer></strong></span></div>
-        <div style="margin:16px 0;display:flex;gap:8px;align-items:center"><b>Πακέτα</b><select data-pack style="padding:8px;border:1px solid #aab7c4;border-radius:5px"><option value="">Επιλογή πακέτου</option><option value="tep">Πακέτο ΤΕΠ</option><option value="regular">Πακέτο τακτικών</option></select><button type="button" data-apply>Προσθήκη πακέτου</button></div>
-        <p style="background:#fff5dd;padding:10px;border-radius:5px;color:#805500">Οι τιμές του Excel είναι ενδεικτικές και δεν έχουν κλινικά επικυρωθεί. Επιβεβαιώστε ταυτότητα, δόση, συχνότητα, οδό και διάρκεια.</p>
-        <div style="overflow-x:auto;border:1px solid #bdc9d2;border-radius:6px"><table><thead><tr><th style="width:25%">Όνομα</th><th style="width:15%">Οδός χορήγησης</th><th style="width:16%">Ποσότητα</th><th style="width:10%">Φορές/ημέρα</th><th style="width:8%">Ημέρες</th><th>Σχόλια</th><th style="width:48px"></th></tr></thead><tbody data-rows></tbody></table></div>
-        <p><button type="button" data-add>＋ Προσθήκη φαρμάκου</button></p><div data-status role="status" style="color:#566573"></div></section><footer style="padding:12px 18px;background:#f7f9f9;border-top:1px solid #ccd1d1;display:flex;justify-content:flex-end"><button type="button" data-submit style="background:#d5f5e3;font-weight:bold">Καταχώρηση</button></footer>`;
-        doc.body.append(panel);
-        const q=s=>panel.querySelector(s), rows=q('[data-rows]');
-        q('[data-patient]').textContent='Ασθενής: '+patient.label;
-        const sync=()=>{q('[data-signer]').textContent=getSigner().name||'Δεν έχει επιλεγεί ιατρός';}; sync();
-        const timer=setInterval(()=>{if(!panel.isConnected){clearInterval(timer);return;}sync();},500);
-        q('[data-close]').onclick=()=>{clearInterval(timer);doc.getElementById('med-preview-overlay')?.remove();panel.remove();};
-        const list=doc.createElement('datalist');list.id='asklipios-med-options';labels.forEach(label=>{const o=doc.createElement('option');o.value=label;list.append(o);});panel.append(list);
-        const fields=['drug','route','dose','frequency','days','comments'];
-        const val=(tr,k)=>tr.querySelector('[data-'+k+']').value.trim();
-        const empty=tr=>fields.every(k=>!val(tr,k));
-        function addRow(index=-1){
-            const tr=doc.createElement('tr');tr.innerHTML=`<td><input data-drug list="asklipios-med-options" placeholder="Αναζήτηση / επιλογή" autocomplete="off"></td><td><select data-route><option value="">-- Επιλογή --</option><option>Ενδοφλέβια</option><option>Ενδομυϊκά</option><option>Από του στόματος</option></select></td><td><input data-dose></td><td><input data-frequency></td><td><input data-days type="number" min="1" step="1"></td><td><input data-comments></td><td><button type="button" data-remove title="Αφαίρεση">×</button></td>`;
-            rows.append(tr);const r=k=>tr.querySelector('[data-'+k+']');
-            function selectDrug(i){tr.dataset.drugIndex=i<0?'':String(i);for(const k of fields.slice(1))r(k).value='';if(i<0)return;const m=catalog[i];r('drug').value=labels[i];r('dose').value=m.dose;r('frequency').value=m.frequency;r('comments').value=m.comments;}
-            r('drug').oninput=()=>{const i=labels.indexOf(r('drug').value);if(tr.dataset.drugIndex!== (i<0?'':String(i)))selectDrug(i);};
-            r('remove').onclick=()=>{tr.remove();if(!rows.children.length)addRow();};selectDrug(index);return tr;
-        }
-        q('[data-add]').onclick=()=>addRow();addRow();
-        q('[data-apply]').onclick=()=>{const ids=packages[q('[data-pack]').value];if(!ids)return alert('Επίλεξε πακέτο.');const existing=new Set([...rows.rows].map(tr=>catalog[Number(tr.dataset.drugIndex)]?.id).filter((id,i)=>[...rows.rows][i].dataset.drugIndex!==''));const indices=ids.filter(id=>!existing.has(id)).map(id=>catalog.findIndex(m=>m.id===id)).filter(i=>i>=0);if(indices.length){[...rows.rows].filter(empty).forEach(tr=>tr.remove());indices.forEach(addRow);}q('[data-status]').textContent=`Προστέθηκαν ${indices.length} φάρμακα. Τα ήδη επιλεγμένα διατηρήθηκαν.`;};
-        q('[data-submit]').onclick=()=>{
-            if(!samePatient())return alert('Η επιλογή ασθενούς άλλαξε. Άνοιξε ξανά την καρτέλα.');const signer=getSigner();if(!signer.id||!signer.name)return alert('Επίλεξε υπογράφοντα ιατρό.');
-            const items=[];for(const tr of rows.rows){if(empty(tr))continue;const i=labels.indexOf(val(tr,'drug'));if(i<0||!val(tr,'route')||!val(tr,'dose')||!val(tr,'frequency')||!Number.isInteger(Number(val(tr,'days')))||Number(val(tr,'days'))<1)return alert('Συμπλήρωσε όλα τα υποχρεωτικά πεδία κάθε φαρμάκου.');items.push({name:labels[i],detail:fields.slice(1).map(k=>val(tr,k))});}if(!items.length)return alert('Πρόσθεσε τουλάχιστον ένα φάρμακο.');
-            const overlay=doc.createElement('div');overlay.id='med-preview-overlay';overlay.style.cssText='position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px;font:13px Arial;color:#263238';
-            overlay.innerHTML=`<div style="width:min(1000px,96vw);max-height:94vh;overflow:auto;background:white;border:2px solid #263238;border-radius:8px;box-shadow:0 14px 48px #0006"><header style="position:sticky;top:0;background:#eaf2f8;padding:12px 14px;border-bottom:1px solid #aab7c4;display:flex;justify-content:space-between"><b style="font-size:17px">Προεπισκόπηση τελικής καταχώρησης</b><button type="button" data-close>✕</button></header><div style="padding:14px;display:grid;grid-template-columns: minmax(180px, 30%) minmax(0,1fr);gap:14px"><div><b>Ασθενής</b><p data-patient></p><b>Υπογράφων ιατρός</b><p data-signer></p></div><div><b>Φάρμακα προς καταχώρηση</b><div data-items style="display:grid;gap:8px;margin-top:8px"></div></div></div><p style="margin:14px;color:#805500">Δοκιμαστική λειτουργία: δεν αποστέλλονται δεδομένα στο Ασκληπιός.</p><footer style="position:sticky;bottom:0;background:#f7f9f9;border-top:1px solid #ccd1d1;padding:11px 14px;display:flex;justify-content:flex-end;gap:8px"><button type="button" data-cancel>Ακύρωση</button><button type="button" data-confirm style="background:#d5f5e3;font-weight:bold;padding:7px 15px">Τελική επιβεβαίωση (δοκιμή)</button></footer></div>`;
-            doc.body.append(overlay);const o=s=>overlay.querySelector(s);o('[data-patient]').textContent=patient.label;o('[data-signer]').textContent=signer.name;
-            items.forEach(item=>{const label=doc.createElement('label');label.style.cssText='display:grid;grid-template-columns:24px minmax(0,1fr);gap:7px;border:1px solid #ccd1d1;border-radius:5px;padding:10px';const check=doc.createElement('input');check.type='checkbox';check.checked=true;const content=doc.createElement('span');const name=doc.createElement('b');name.textContent=item.name;const detail=doc.createElement('span');detail.style.cssText='display:block;white-space:pre-wrap;margin-top:5px';detail.textContent=`Οδός: ${item.detail[0]} | Ποσότητα: ${item.detail[1]} | Φορές/ημέρα: ${item.detail[2]} | Ημέρες: ${item.detail[3]}\nΣχόλια: ${item.detail[4]||'—'}`;content.append(name,detail);label.append(check,content);o('[data-items]').append(label);});
-            const close=()=>overlay.remove();o('[data-close]').onclick=close;o('[data-cancel]').onclick=close;overlay.onclick=e=>{if(e.target===overlay)close();};o('[data-confirm]').onclick=()=>{const current=getSigner();if(!samePatient()||current.id!==signer.id||current.name!==signer.name){close();return alert('Άλλαξε ο ασθενής ή ο ιατρός. Επανέλαβε τον έλεγχο.');}const count=overlay.querySelectorAll('input:checked').length;if(!count)return alert('Επίλεξε τουλάχιστον ένα φάρμακο.');close();q('[data-status]').textContent=`Επιβεβαιώθηκαν δοκιμαστικά ${count} φάρμακα. Δεν έγινε καταχώρηση.`;};
-        };
+        const patient = patients.length === 1 ? patients[0] : null;
+        const encounter = String(patient?.encounterNr ?? '').trim();
+        if (!encounter) return { error: 'Επίλεξε ακριβώς έναν ασθενή.' };
+        const select = doc.getElementById('lab-doctor');
+        const signer = { id: select?.selectedOptions?.[0]?.dataset.doctorId?.trim(), name: select?.value?.trim() };
+        if (!signer.id || !signer.name) return { error: 'Επίλεξε υπογράφοντα ιατρό στο κυρίως πάνελ.' };
+        return { doc, encounter, patient: patient.label || encounter, signer };
     }
-    A.medications={open};A.modules.medications={loaded:true};
+
+    function sameContext(a, b) {
+        return !b.error && a.doc === b.doc && a.encounter === b.encounter &&
+            a.patient === b.patient && a.signer.id === b.signer.id && a.signer.name === b.signer.name;
+    }
+
+    function open(tab) {
+        const ctx = getContext();
+        if (active && !active.matches(ctx)) active.invalidate();
+        if (ctx.error) return alert(ctx.error);
+        if (active) return active.show(tab);
+
+        const { doc } = ctx;
+        const panel = doc.createElement('section');
+        panel.id = 'medication-panel';
+        panel.setAttribute('aria-label', 'Προσχέδιο μετεγχειρητικών οδηγιών και φαρμάκων');
+        panel.innerHTML = `
+            <style>
+                #medication-panel{position:fixed;inset:3vh auto auto 50%;transform:translateX(-50%);width:min(1400px,96vw);max-height:94vh;overflow:auto;z-index:999999999;background:white;color:#263238;border:1px solid #aab7c4;border-radius:10px;box-shadow:0 12px 40px #0005;font:14px Arial}
+                #medication-panel *,#postop-review *{box-sizing:border-box}
+                #medication-panel [hidden]{display:none!important}
+                #medication-panel header,#medication-panel footer,#postop-review header,#postop-review footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#eaf2f8;padding:12px 16px}
+                #medication-panel button,#postop-review button{font:inherit;cursor:pointer;border:1px solid #aab7c4;border-radius:5px;padding:8px 11px;background:white;color:#263238}
+                #medication-panel button[aria-pressed=true]{background:#d9eaf7;font-weight:bold}
+                #medication-panel textarea,#medication-panel input{font:inherit;width:100%;border:1px solid #aab7c4;border-radius:5px;padding:8px;background:white;color:#263238}
+                #medication-panel table{width:100%;min-width:1100px;border-collapse:collapse;table-layout:fixed}
+                #medication-panel th,#medication-panel td{border-bottom:1px solid #bdc9d2;padding:10px 6px;text-align:left;vertical-align:middle}
+                #medication-panel th{background:#eaf2f8}
+                #medication-panel tr:nth-child(even){background:#f4f7fa}
+                #postop-review{width:min(920px,94vw);max-height:91vh;overflow:auto;border:1px solid #789;background:white;color:#263238;padding:0;border-radius:8px;font:14px Arial}
+                #postop-review::backdrop{background:#0007}
+                #postop-review article{border:1px solid #ccd1d1;border-radius:6px;padding:8px;margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+                #postop-review p{overflow-wrap:anywhere}
+            </style>
+            <header><strong>Μετεγχειρητικό προσχέδιο</strong><button type="button" data-close>Κλείσιμο</button></header>
+            <div style="padding:12px 16px">
+                <p><b data-patient></b> · <span data-signer></span></p>
+                <p style="color:#805500">Δοκιμαστική ροή. Δεν γίνεται συνταγογράφηση ή καταχώρηση στο Ασκληπιός. Το προσχέδιο χάνεται στο κλείσιμο ή αν αλλάξει ο ασθενής ή ο ιατρός.</p>
+                <nav aria-label="Ενότητες προσχεδίου">
+                    <button type="button" data-tab="instructions" aria-controls="postop-instructions">Ιατρικές οδηγίες</button>
+                    <button type="button" data-tab="medications" aria-controls="postop-meds">Φάρμακα (<span data-count>0</span>)</button>
+                </nav>
+                <div id="postop-instructions" style="padding-top:12px">
+                    <label for="postop-notes"><b>Κείμενο μετεγχειρητικών οδηγιών</b></label>
+                    <textarea id="postop-notes" rows="8" style="display:block;margin:6px 0" autocomplete="off"></textarea>
+                    <p>Το κείμενο δεν μετατρέπεται σε συνταγές. Τα φάρμακα που συμπληρώνεις στην άλλη καρτέλα εμφανίζονται μαζί με τις οδηγίες στην τελική προεπισκόπηση.</p>
+                    <button type="button" data-edit-meds>Συμπλήρωση φαρμάκων →</button>
+                </div>
+                <div id="postop-meds" style="padding-top:12px" hidden>
+                    <p>Καταχώρησε χειροκίνητα τα πεδία από επαληθευμένη πηγή. Ο κατάλογος Excel και τα πακέτα δεν χρησιμοποιούνται έως την κλινική τους επικύρωση.</p>
+                    <div style="overflow:auto"><table><thead><tr>
+                    ${fields.map(([, title]) => '<th scope="col">' + title + '</th>').join('')}
+                    <th scope="col" style="width:60px">Αφαίρ.</th></tr></thead><tbody data-rows></tbody></table></div>
+                    <p><button type="button" data-add>＋ Φάρμακο</button></p>
+                </div>
+                <p data-status role="status" aria-live="polite"></p>
+            </div>
+            <footer><span>Προσχέδιο μόνο</span><button type="button" data-review>Έλεγχος προσχεδίου</button></footer>`;
+        doc.body.append(panel);
+
+        const q = s => panel.querySelector(s);
+        const notes = q('#postop-notes');
+        const tbody = q('[data-rows]');
+        const status = q('[data-status]');
+        q('[data-patient]').textContent = 'Ασθενής: ' + ctx.patient;
+        q('[data-signer]').textContent = 'Υπογράφων ιατρός: ' + ctx.signer.name;
+        let review = null;
+        let timer = null;
+        const read = () => ({
+            notes: notes.value.trim(),
+            items: Array.from(tbody.rows, row =>
+                Object.fromEntries(fields.map(([key]) => [key, row.querySelector('[data-field="' + key + '"]').value.trim()]))
+            ).filter(row => Object.values(row).some(Boolean))
+        });
+        const syncCount = () => { q('[data-count]').textContent = String(read().items.length); };
+        function closeReview() {
+            if (!review) return;
+            review.remove();
+            review = null;
+        }
+        function teardown() {
+            clearInterval(timer);
+            doc.removeEventListener('change', watchContext, true);
+            closeReview();
+            // Values are removed alongside the panel, not transferred to a new context.
+            notes.value = '';
+            tbody.replaceChildren();
+            panel.remove();
+            if (active?.panel === panel) active = null;
+        }
+        function invalidate() {
+            teardown();
+            alert('Άλλαξε ο ασθενής ή ο υπογράφων ιατρός. Το προσχέδιο απορρίφθηκε.');
+        }
+        function checkContext() {
+            if (!panel.isConnected) { teardown(); return false; }
+            if (!sameContext(ctx, getContext())) { invalidate(); return false; }
+            return true;
+        }
+        function watchContext(event) {
+            if (event.target?.matches?.('#lab-doctor, .lab-check')) checkContext();
+        }
+        function show(which) {
+            if (!checkContext()) return;
+            closeReview();
+            const meds = which === 'medications';
+            q('#postop-meds').hidden = !meds;
+            q('#postop-instructions').hidden = meds;
+            q('[data-tab="instructions"]').setAttribute('aria-pressed', String(!meds));
+            q('[data-tab="medications"]').setAttribute('aria-pressed', String(meds));
+            if (meds) q('[data-add]').focus();
+            else notes.focus();
+        }
+        function addRow() {
+            if (!checkContext()) return;
+            const row = doc.createElement('tr');
+            for (const [key, title] of fields) {
+                const cell = row.insertCell();
+                const input = doc.createElement('input');
+                input.dataset.field = key;
+                input.autocomplete = 'off';
+                input.maxLength = key === 'comments' ? 350 : 150;
+                input.setAttribute('aria-label', title);
+                cell.append(input);
+            }
+            const remove = doc.createElement('button');
+            remove.type = 'button';
+            remove.title = 'Αφαίρεση φαρμάκου';
+            remove.setAttribute('aria-label', remove.title);
+            remove.textContent = '×';
+            remove.onclick = () => { if (checkContext()) { row.remove(); syncCount(); status.textContent = ''; } };
+            row.insertCell().append(remove);
+            tbody.append(row);
+            row.querySelector('input').focus();
+        }
+        panel.addEventListener('input', () => { syncCount(); status.textContent = ''; });
+        q('[data-close]').onclick = () => {
+            if (!checkContext()) return;
+            const data = read();
+            if ((data.notes || data.items.length) && !confirm('Να απορριφθεί το μη αποθηκευμένο προσχέδιο;')) return;
+            teardown();
+        };
+        q('[data-tab="instructions"]').onclick = () => show('instructions');
+        q('[data-tab="medications"]').onclick = q('[data-edit-meds]').onclick = () => show('medications');
+        q('[data-add]').onclick = addRow;
+
+        q('[data-review]').onclick = () => {
+            if (!checkContext() || review) return;
+            const snapshot = read();
+            if (!snapshot.notes && !snapshot.items.length) {
+                status.textContent = 'Γράψε οδηγίες ή πρόσθεσε τουλάχιστον ένα φάρμακο.';
+                return;
+            }
+            const incomplete = snapshot.items.findIndex(item => required.some(([key]) => !item[key]));
+            if (incomplete >= 0) {
+                show('medications');
+                status.textContent = 'Συμπλήρωσε όλα τα υποχρεωτικά πεδία του φαρμάκου ' + (incomplete + 1) + '.';
+                return;
+            }
+            const keys = snapshot.items.map(item => item.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '));
+            if (new Set(keys).size !== keys.length) {
+                show('medications');
+                status.textContent = 'Υπάρχουν γραμμές με ίδιο όνομα φαρμάκου. Έλεγξε για διπλή εγγραφή.';
+                return;
+            }
+            review = doc.createElement('dialog');
+            review.id = 'postop-review';
+            review.setAttribute('aria-labelledby', 'postop-review-heading');
+            review.innerHTML = `
+                <header><strong id="postop-review-heading">Έλεγχος μετεγχειρητικού προσχεδίου</strong>
+                <button type="button" data-back>Επιστροφή για επεξεργασία</button></header>
+                <div style="padding:12px 16px">
+                    <b data-review-patient></b><p data-review-signer></p>
+                    <h3>Ιατρικές οδηγίες</h3><div data-review-notes style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+                    <h3>Φάρμακα προσχεδίου</h3><div data-review-items></div>
+                    <p><label><input data-attest type="checkbox">
+                    Έλεγξα τον ασθενή, τον υπογράφοντα ιατρό, τις οδηγίες και κάθε φαρμακευτική γραμμή.</label></p>
+                    <p style="color:#805500">Ο έλεγχος είναι δοκιμαστικός. Δεν υπογράφεται ούτε αποστέλλεται εντολή.</p>
+                </div>
+                <footer><span>Δεν γίνεται υποβολή</span>
+                <button type="button" data-confirm disabled>Επιβεβαίωση ελέγχου (δοκιμή)</button></footer>`;
+            const o = s => review.querySelector(s);
+            o('[data-review-patient]').textContent = 'Ασθενής: ' + ctx.patient;
+            o('[data-review-signer]').textContent = 'Υπογράφων ιατρός: ' + ctx.signer.name;
+            o('[data-review-notes]').textContent = snapshot.notes || 'Δεν συμπληρώθηκαν οδηγίες.';
+            if (!snapshot.items.length) o('[data-review-items]').textContent = 'Δεν προστέθηκαν φάρμακα.';
+            for (const item of snapshot.items) {
+                const card = doc.createElement('article');
+                card.textContent = fields.map(([key, title]) => title + ': ' + (item[key] || '—')).join('\n');
+                o('[data-review-items]').append(card);
+            }
+            o('[data-back]').onclick = closeReview;
+            review.addEventListener('cancel', event => { event.preventDefault(); closeReview(); });
+            const attest = o('[data-attest]');
+            const confirmButton = o('[data-confirm]');
+            attest.onchange = () => { confirmButton.disabled = !attest.checked; };
+            confirmButton.onclick = () => {
+                if (!attest.checked || !checkContext()) return;
+                if (JSON.stringify(read()) !== JSON.stringify(snapshot)) {
+                    closeReview();
+                    status.textContent = 'Το προσχέδιο άλλαξε. Κάνε ξανά έλεγχο.';
+                    return;
+                }
+                closeReview();
+                status.textContent = 'Ο δοκιμαστικός έλεγχος ολοκληρώθηκε. Καμία οδηγία ή συνταγή δεν καταχωρήθηκε.';
+            };
+            doc.body.append(review);
+            review.showModal();
+        };
+
+        active = { panel, matches: current => panel.isConnected && sameContext(ctx, current), show, invalidate };
+        doc.addEventListener('change', watchContext, true);
+        timer = setInterval(checkContext, 300);
+        show(tab);
+    }
+
+    A.medications = { open: () => open('medications'), openInstructions: () => open('instructions') };
+    A.modules = A.modules || {};
+    A.modules.medications = { loaded: true, version: '0.16.3' };
 })();

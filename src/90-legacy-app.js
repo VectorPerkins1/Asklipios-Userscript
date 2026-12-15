@@ -577,7 +577,10 @@
         doc.getElementById("lab-admission-package").onclick = openAdmissionPanel;
         doc.getElementById("lab-postop-xrays").onclick = openPostopXrayPanel;
         doc.getElementById("lab-medical-card").onclick = openMedicalCardPanel;
-        doc.getElementById("lab-medical-instructions").onclick = () => alert("Η νέα καρτέλα ιατρικών οδηγιών θα προστεθεί σε επόμενο βήμα.");
+        doc.getElementById("lab-medical-instructions").onclick = () => {
+            if (A.medications?.openInstructions) A.medications.openInstructions();
+            else alert("Το module προσχεδίου οδηγιών δεν έχει φορτωθεί.");
+        };
         doc.getElementById("lab-medications").onclick = () => {
             if (A.medications?.open) A.medications.open();
             else alert("Το module φαρμάκων δεν έχει φορτωθεί.");
