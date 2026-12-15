@@ -7,6 +7,18 @@
     // This workflow is deliberately a memory-only preview. It never writes to
     // storage, calls an endpoint, signs an order, or parses a note for drugs.
     let active = null;
+    // The historical workbook has known identity errors. Use brand labels only.
+    // In particular, never read its ingredient or regimen fields in this UI.
+    const normalizeName = value => String(value ?? '').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('el').trim();
+    const seenNames = new Set();
+    const catalogNames = (A.data?.MEDICATION_CATALOG || []).flatMap(item => {
+        const name = String(item?.name ?? '').trim();
+        const key = normalizeName(name);
+        if (!key || seenNames.has(key)) return [];
+        seenNames.add(key);
+        return [name];
+    }).sort((a, b) => a.localeCompare(b, 'el'));
     const fields = [
         ['name', 'Σκεύασμα / δραστική'], ['strength', 'Μορφή / περιεκτικότητα'],
         ['route', 'Οδός'], ['dose', 'Δόση / μονάδα'],
@@ -76,10 +88,15 @@
                     <button type="button" data-edit-meds>Συμπλήρωση φαρμάκων →</button>
                 </div>
                 <div id="postop-meds" style="padding-top:12px" hidden>
-                    <p>Καταχώρησε χειροκίνητα τα πεδία από επαληθευμένη πηγή. Ο κατάλογος Excel και τα πακέτα δεν χρησιμοποιούνται έως την κλινική τους επικύρωση.</p>
+                    <p>Ο κατάλογος εμφανίζει μόνο τις αρχικές ονομασίες ως μη επικυρωμένες επιλογές. Έλεγξε το σκεύασμα και τη δραστική ουσία στο επίσημο μητρώο και συμπλήρωσε τα πεδία. Δεν προσυμπληρώνεται αγωγή.</p>
+                    <div style="display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:8px 0">
+                        <label>Αναζήτηση στον κατάλογο<input type="search" data-catalog-search placeholder="Γράψε μέρος της ονομασίας" autocomplete="off"></label>
+                        <label>Επιλογή φαρμάκου<br><select data-catalog-select style="max-width:100%;padding:8px"></select></label>
+                        <button type="button" data-catalog-add disabled>Προσθήκη από κατάλογο</button>
+                    </div>
                     <div style="overflow:auto"><table><thead><tr>
                     ${fields.map(([, title]) => '<th scope="col">' + title + '</th>').join('')}
-                    <th scope="col" style="width:60px">Αφαίρ.</th></tr></thead><tbody data-rows></tbody></table></div>
+                    <th scope="col" style="width:130px">Ταυτότητα</th><th scope="col" style="width:60px">Αφαίρ.</th></tr></thead><tbody data-rows></tbody></table></div>
                     <p><button type="button" data-add>＋ Φάρμακο</button></p>
                 </div>
                 <p data-status role="status" aria-live="polite"></p>
@@ -98,8 +115,9 @@
         const read = () => ({
             notes: notes.value.trim(),
             items: Array.from(tbody.rows, row =>
-                Object.fromEntries(fields.map(([key]) => [key, row.querySelector('[data-field="' + key + '"]').value.trim()]))
-            ).filter(row => Object.values(row).some(Boolean))
+                ({ ...Object.fromEntries(fields.map(([key]) => [key, row.querySelector('[data-field="' + key + '"]').value.trim()])),
+                    verified: row.querySelector('[data-identity]').checked })
+            ).filter(row => fields.some(([key]) => row[key]))
         });
         const syncCount = () => { q('[data-count]').textContent = String(read().items.length); };
         function closeReview() {
@@ -140,7 +158,7 @@
             if (meds) q('[data-add]').focus();
             else notes.focus();
         }
-        function addRow() {
+        function addRow(name = '') {
             if (!checkContext()) return;
             const row = doc.createElement('tr');
             for (const [key, title] of fields) {
@@ -152,6 +170,17 @@
                 input.setAttribute('aria-label', title);
                 cell.append(input);
             }
+            const identity = doc.createElement('input');
+            identity.type = 'checkbox';
+            identity.dataset.identity = '';
+            identity.style.width = 'auto';
+            const identityLabel = doc.createElement('label');
+            identityLabel.append(identity, ' Ελέγχθηκε');
+            row.insertCell().append(identityLabel);
+            for (const input of row.querySelectorAll('[data-field="name"], [data-field="strength"]')) {
+                input.addEventListener('input', () => { identity.checked = false; });
+            }
+            row.querySelector('[data-field="name"]').value = name;
             const remove = doc.createElement('button');
             remove.type = 'button';
             remove.title = 'Αφαίρεση φαρμάκου';
@@ -171,7 +200,41 @@
         };
         q('[data-tab="instructions"]').onclick = () => show('instructions');
         q('[data-tab="medications"]').onclick = q('[data-edit-meds]').onclick = () => show('medications');
-        q('[data-add]').onclick = addRow;
+        q('[data-add]').onclick = () => addRow();
+        const search = q('[data-catalog-search]');
+        const picker = q('[data-catalog-select]');
+        const addFromCatalog = q('[data-catalog-add]');
+        function renderCatalog() {
+            const query = normalizeName(search.value);
+            const matches = catalogNames.filter(name => normalizeName(name).includes(query));
+            picker.replaceChildren();
+            const placeholder = doc.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = matches.length ? 'Επιλογή ονομασίας (' + matches.length + ')' :
+                catalogNames.length ? 'Δεν βρέθηκε αντιστοιχία' : 'Ο κατάλογος δεν είναι διαθέσιμος';
+            picker.append(placeholder);
+            for (const name of matches) {
+                const option = doc.createElement('option');
+                option.value = name;
+                option.textContent = name;
+                picker.append(option);
+            }
+            picker.disabled = !matches.length;
+            addFromCatalog.disabled = true;
+        }
+        search.oninput = renderCatalog;
+        picker.onchange = () => { addFromCatalog.disabled = !picker.value; };
+        addFromCatalog.onclick = () => {
+            if (!checkContext() || !catalogNames.includes(picker.value)) return;
+            if (read().items.some(item => normalizeName(item.name) === normalizeName(picker.value))) {
+                status.textContent = 'Η ονομασία υπάρχει ήδη στο προσχέδιο.';
+                return;
+            }
+            addRow(picker.value);
+            syncCount();
+            status.textContent = 'Προστέθηκε ονομασία μόνο. Έλεγξε την ταυτότητα και συμπλήρωσε τα πεδία.';
+        };
+        renderCatalog();
 
         q('[data-review]').onclick = () => {
             if (!checkContext() || review) return;
@@ -184,6 +247,11 @@
             if (incomplete >= 0) {
                 show('medications');
                 status.textContent = 'Συμπλήρωσε όλα τα υποχρεωτικά πεδία του φαρμάκου ' + (incomplete + 1) + '.';
+                return;
+            }
+            if (snapshot.items.some(item => !item.verified)) {
+                show('medications');
+                status.textContent = 'Επιβεβαίωσε την ταυτότητα και περιεκτικότητα κάθε σκευάσματος στη στήλη «Ταυτότητα».';
                 return;
             }
             const keys = snapshot.items.map(item => item.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '));
@@ -245,5 +313,5 @@
 
     A.medications = { open: () => open('medications'), openInstructions: () => open('instructions') };
     A.modules = A.modules || {};
-    A.modules.medications = { loaded: true, version: '0.16.3' };
+    A.modules.medications = { loaded: true, version: '0.16.4' };
 })();
