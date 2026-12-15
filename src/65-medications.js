@@ -8,7 +8,7 @@
     // storage, calls an endpoint, signs an order, or parses a note for drugs.
     let active = null;
     // The historical workbook has known identity errors. Use brand labels only.
-    // In particular, never read its ingredient or regimen fields in this UI.
+    // Its historical numeric fields are read only for a separate, collapsed reference; never for row autofill.
     const normalizeName = value => String(value ?? '').normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('el').trim();
     const seenNames = new Set();
@@ -21,11 +21,57 @@
     }).sort((a, b) => a.localeCompare(b, 'el'));
     const fields = [
         ['name', 'Σκεύασμα / δραστική'], ['strength', 'Μορφή / περιεκτικότητα'],
-        ['route', 'Οδός'], ['dose', 'Δόση / μονάδα'],
-        ['schedule', 'Συχνότητα / ωράριο'], ['duration', 'Διάρκεια / λήξη'],
+        ['route', 'Οδός'], ['dose', 'Δόση'], ['unit', 'Μονάδα'],
+        ['schedule', 'Φορές / ημέρα'], ['duration', 'Ημέρες'],
         ['comments', 'Σχόλια (προαιρετικά)']
     ];
     const required = fields.slice(0, -1);
+    const routes = ['Από του στόματος', 'Ενδοφλέβια', 'Ενδομυϊκά', 'Υποδόρια', 'Εισπνεόμενα', 'Τοπικά', 'Διαδερμικά', 'Από του ορθού', 'Υπογλώσσια'];
+    const units = ['mg', 'g', 'μg', 'mL', 'IU', 'δισκίο', 'κάψουλα', 'σταγόνα', 'εισπνοή', 'έμπλαστρο'];
+    const withheldReferences = new Set([
+        'apotel', 'lordin', 'combogesic', 'dynastat', 'targocid', 'exforge',
+        'liptruzet', 'co-renitec', 'ondasetron', 'ondansetron', 'l/r', 'tozocin', 'tazocin'
+    ]);
+    function historicalReference(name) {
+        if (withheldReferences.has(normalizeName(name))) return { withheld: true };
+        const item = (A.data?.MEDICATION_CATALOG || []).find(entry => entry.name === name);
+        if (!item) return null;
+        return { dose: String(item.dose ?? '').trim(), frequency: String(item.frequency ?? '').trim() };
+    }
+    const templateKey = 'asklipios.postop.clinician-med-defaults.v1';
+    const numeric = { dose: /^[0-9]+(?:\.[0-9]{1,3})?$/, schedule: /^[0-9]+$/, duration: /^[0-9]+$/ };
+    const cleanTemplate = value => {
+        if (!value || !routes.includes(value.route) || !units.includes(value.unit)) return null;
+        const clean = { route: value.route, unit: value.unit };
+        for (const [k, pattern] of Object.entries(numeric)) {
+            const v = String(value[k] ?? '');
+            if (v.length > 12 || !pattern.test(v) || !Number.isFinite(Number(v)) || Number(v) <= 0) return null;
+            clean[k] = v;
+        }
+        return clean;
+    };
+    function templates() {
+        const out = Object.create(null);
+        try {
+            const raw = typeof GM_getValue === 'function' ? GM_getValue(templateKey, {}) : {};
+            for (const name of catalogNames) {
+                if (!raw || !Object.hasOwn(raw, name)) continue;
+                const value = cleanTemplate(raw[name]);
+                if (value) out[name] = value;
+            }
+        } catch (_) { /* no saved defaults available */ }
+        return out;
+    }
+    function writeTemplate(name, value) {
+        if (typeof GM_setValue !== 'function') return false;
+        try {
+            const saved = templates();
+            if (value) saved[name] = value;
+            else delete saved[name];
+            GM_setValue(templateKey, { ...saved });
+            return true;
+        } catch (_) { return false; }
+    }
 
     function getContext() {
         const doc = A.runtime.getNursingFrame()?.document;
@@ -63,7 +109,7 @@
                 #medication-panel header,#medication-panel footer,#postop-review header,#postop-review footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#eaf2f8;padding:12px 16px}
                 #medication-panel button,#postop-review button{font:inherit;cursor:pointer;border:1px solid #aab7c4;border-radius:5px;padding:8px 11px;background:white;color:#263238}
                 #medication-panel button[aria-pressed=true]{background:#d9eaf7;font-weight:bold}
-                #medication-panel textarea,#medication-panel input{font:inherit;width:100%;border:1px solid #aab7c4;border-radius:5px;padding:8px;background:white;color:#263238}
+                #medication-panel textarea,#medication-panel input,#medication-panel select{font:inherit;width:100%;border:1px solid #aab7c4;border-radius:5px;padding:8px;background:white;color:#263238}
                 #medication-panel table{width:100%;min-width:1100px;border-collapse:collapse;table-layout:fixed}
                 #medication-panel th,#medication-panel td{border-bottom:1px solid #bdc9d2;padding:10px 6px;text-align:left;vertical-align:middle}
                 #medication-panel th{background:#eaf2f8}
@@ -88,15 +134,20 @@
                     <button type="button" data-edit-meds>Συμπλήρωση φαρμάκων →</button>
                 </div>
                 <div id="postop-meds" style="padding-top:12px" hidden>
-                    <p>Ο κατάλογος εμφανίζει μόνο τις αρχικές ονομασίες ως μη επικυρωμένες επιλογές. Έλεγξε το σκεύασμα και τη δραστική ουσία στο επίσημο μητρώο και συμπλήρωσε τα πεδία. Δεν προσυμπληρώνεται αγωγή.</p>
+                    <p>Ο κατάλογος εμφανίζει μόνο τις αρχικές ονομασίες ως μη επικυρωμένες επιλογές. Έλεγξε το σκεύασμα και τη δραστική ουσία στο επίσημο μητρώο και συμπλήρωσε τα πεδία. Προσυμπληρώνονται μόνο οι προσωπικές προεπιλογές που έχεις αποθηκεύσει ρητά, όχι τιμές από το Excel.</p>
                     <div style="display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:8px 0">
                         <label>Αναζήτηση στον κατάλογο<input type="search" data-catalog-search placeholder="Γράψε μέρος της ονομασίας" autocomplete="off"></label>
                         <label>Επιλογή φαρμάκου<br><select data-catalog-select style="max-width:100%;padding:8px"></select></label>
                         <button type="button" data-catalog-add disabled>Προσθήκη από κατάλογο</button>
                     </div>
+                    <details data-catalog-reference hidden>
+                        <summary>Αρχικό Excel — ΜΗ ΕΠΙΚΥΡΩΜΕΝΑ στοιχεία</summary>
+                        <p>Ιστορική καταγραφή, όχι οδηγία χορήγησης. Η περιεκτικότητα σκευάσματος δεν είναι δόση ασθενούς. Καμία τιμή δεν μεταφέρεται στο προσχέδιο.</p>
+                        <p data-reference-text></p>
+                    </details>
                     <div style="overflow:auto"><table><thead><tr>
                     ${fields.map(([, title]) => '<th scope="col">' + title + '</th>').join('')}
-                    <th scope="col" style="width:130px">Ταυτότητα</th><th scope="col" style="width:60px">Αφαίρ.</th></tr></thead><tbody data-rows></tbody></table></div>
+                    <th scope="col" style="width:130px">Ταυτότητα</th><th scope="col" style="width:250px">Προεπιλογές / αφαίρεση</th></tr></thead><tbody data-rows></tbody></table></div>
                     <p><button type="button" data-add>＋ Φάρμακο</button></p>
                 </div>
                 <p data-status role="status" aria-live="polite"></p>
@@ -163,7 +214,21 @@
             const row = doc.createElement('tr');
             for (const [key, title] of fields) {
                 const cell = row.insertCell();
-                const input = doc.createElement('input');
+                const choices = key === 'route' ? routes : key === 'unit' ? units : null;
+                const input = doc.createElement(choices ? 'select' : 'input');
+                if (choices) {
+                    for (const label of ['', ...choices]) {
+                        const option = doc.createElement('option');
+                        option.value = label;
+                        option.textContent = label || 'Επιλογή';
+                        input.append(option);
+                    }
+                }
+                if (Object.hasOwn(numeric, key)) {
+                    input.type = 'number';
+                    input.min = key === 'dose' ? '0.001' : '1';
+                    input.step = '1';
+                }
                 input.dataset.field = key;
                 input.autocomplete = 'off';
                 input.maxLength = key === 'comments' ? 350 : 150;
@@ -187,7 +252,41 @@
             remove.setAttribute('aria-label', remove.title);
             remove.textContent = '×';
             remove.onclick = () => { if (checkContext()) { row.remove(); syncCount(); status.textContent = ''; } };
-            row.insertCell().append(remove);
+            const actions = row.insertCell();
+            const r = k => row.querySelector('[data-field="' + k + '"]');
+            if (catalogNames.includes(name)) {
+                const defaults = templates()[name];
+                if (defaults) {
+                    for (const [k, value] of Object.entries(defaults)) r(k).value = value;
+                    const marker = doc.createElement('small');
+                    marker.textContent = 'Προσωπική προεπιλογή · προς έλεγχο';
+                    actions.append(marker);
+                }
+                function templateButton(label, fn) {
+                    const button = doc.createElement('button');
+                    button.type = 'button';
+                    button.textContent = label;
+                    button.onclick = fn;
+                    actions.append(button);
+                }
+                templateButton('Αποθήκευση προεπιλογής', () => {
+                    if (!checkContext() || r('name').value.trim() !== name) return;
+                    const v = cleanTemplate(Object.fromEntries(['dose','unit','route','schedule','duration'].map(k => [k, r(k).value])));
+                    if (!identity.checked || !v) {
+                        status.textContent = 'Πρώτα έλεγξε την ταυτότητα και συμπλήρωσε έγκυρη δόση, μονάδα, οδό, συχνότητα και ημέρες.';
+                        return;
+                    }
+                    if (!confirm('Να αποθηκευτούν για το ' + name + ' μόνο η δόση, μονάδα, οδός, συχνότητα και ημέρες ως προσωπική προεπιλογή; Θα χρησιμοποιείται και σε μελλοντικά προσχέδια, πάντα με νέο έλεγχο.')) return;
+                    status.textContent = writeTemplate(name, v) ? 'Αποθηκεύτηκε προσωπική προεπιλογή. Δεν αποθηκεύτηκαν στοιχεία ασθενούς.' : 'Δεν ήταν δυνατή η αποθήκευση της προεπιλογής.';
+                });
+                templateButton('Διαγραφή προεπιλογής', () => {
+                    if (!checkContext() || r('name').value.trim() !== name) return;
+                    if (!Object.hasOwn(templates(), name)) { status.textContent = 'Δεν υπάρχει αποθηκευμένη προεπιλογή.'; return; }
+                    if (!confirm('Να διαγραφεί η προσωπική προεπιλογή για το ' + name + '; Η τρέχουσα γραμμή δεν αλλάζει.')) return;
+                    status.textContent = writeTemplate(name, null) ? 'Η προεπιλογή διαγράφηκε για μελλοντικά προσχέδια.' : 'Δεν ήταν δυνατή η διαγραφή της προεπιλογής.';
+                });
+            }
+            actions.append(remove);
             tbody.append(row);
             row.querySelector('input').focus();
         }
@@ -204,6 +303,16 @@
         const search = q('[data-catalog-search]');
         const picker = q('[data-catalog-select]');
         const addFromCatalog = q('[data-catalog-add]');
+        const reference = q('[data-catalog-reference]');
+        function updateReference() {
+            const item = historicalReference(picker.value);
+            reference.open = false;
+            reference.hidden = !item;
+            q('[data-reference-text]').textContent = !item ? '' : item.withheld ?
+                'Οι τιμές δεν εμφανίζονται επειδή εκκρεμεί διόρθωση ή ταυτοποίηση της εγγραφής.' :
+                picker.value + ' | Αρχικό πεδίο ποσότητας: ' + (item.dose || '—') +
+                ' | Αρχικό πεδίο συχνότητας: ' + (item.frequency || '—');
+        }
         function renderCatalog() {
             const query = normalizeName(search.value);
             const matches = catalogNames.filter(name => normalizeName(name).includes(query));
@@ -221,9 +330,10 @@
             }
             picker.disabled = !matches.length;
             addFromCatalog.disabled = true;
+            updateReference();
         }
         search.oninput = renderCatalog;
-        picker.onchange = () => { addFromCatalog.disabled = !picker.value; };
+        picker.onchange = () => { addFromCatalog.disabled = !picker.value; updateReference(); };
         addFromCatalog.onclick = () => {
             if (!checkContext() || !catalogNames.includes(picker.value)) return;
             if (read().items.some(item => normalizeName(item.name) === normalizeName(picker.value))) {
@@ -232,7 +342,7 @@
             }
             addRow(picker.value);
             syncCount();
-            status.textContent = 'Προστέθηκε ονομασία μόνο. Έλεγξε την ταυτότητα και συμπλήρωσε τα πεδία.';
+            status.textContent = 'Προστέθηκε στο προσχέδιο. Έλεγξε ταυτότητα και αγωγή.';
         };
         renderCatalog();
 
@@ -247,6 +357,11 @@
             if (incomplete >= 0) {
                 show('medications');
                 status.textContent = 'Συμπλήρωσε όλα τα υποχρεωτικά πεδία του φαρμάκου ' + (incomplete + 1) + '.';
+                return;
+            }
+            if (snapshot.items.some(item => !cleanTemplate(item))) {
+                show('medications');
+                status.textContent = 'Έλεγξε ότι δόση, συχνότητα και ημέρες είναι θετικοί αριθμοί και ότι έχεις επιλέξει μονάδα και οδό.';
                 return;
             }
             if (snapshot.items.some(item => !item.verified)) {
@@ -313,5 +428,5 @@
 
     A.medications = { open: () => open('medications'), openInstructions: () => open('instructions') };
     A.modules = A.modules || {};
-    A.modules.medications = { loaded: true, version: '0.16.4' };
+    A.modules.medications = { loaded: true, version: '0.16.5' };
 })();
