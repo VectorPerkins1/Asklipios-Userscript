@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.16.5
+// @version      0.16.6
 // @description  Modular tools for the Asklipios hospital system
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -20,7 +20,7 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/45-settings-ui.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/46-clinical-settings-ui.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/26-medications-catalog.js?v=0.16.2
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/65-medications.js?v=0.16.5
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/65-medications.js?v=0.16.6
 // @run-at       document-idle
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -31,7 +31,7 @@
 (function () {
     'use strict';
 
-    console.log('Asklipios Modular loader 0.16.5 loaded');
+    console.log('Asklipios Modular loader 0.16.6 loaded');
     console.log('Loaded modules:', window.Asklipios?.modules);
 })();
 
