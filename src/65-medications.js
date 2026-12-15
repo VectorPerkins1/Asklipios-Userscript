@@ -20,7 +20,7 @@
         return [name];
     }).sort((a, b) => a.localeCompare(b, 'el'));
     const fields = [
-        ['name', 'Σκεύασμα / δραστική'], ['strength', 'Μορφή / περιεκτικότητα'],
+        ['name', 'Σκεύασμα'], ['strength', 'Μορφή / περιεκτικότητα'],
         ['route', 'Οδός'], ['dose', 'Δόση'], ['unit', 'Μονάδα'],
         ['schedule', 'Φορές / ημέρα'], ['duration', 'Ημέρες'],
         ['comments', 'Σχόλια (προαιρετικά)']
@@ -30,13 +30,31 @@
     const units = ['mg', 'g', 'μg', 'mL', 'IU', 'δισκίο', 'κάψουλα', 'σταγόνα', 'εισπνοή', 'έμπλαστρο'];
     const withheldReferences = new Set([
         'apotel', 'lordin', 'combogesic', 'dynastat', 'targocid', 'exforge',
-        'liptruzet', 'co-renitec', 'ondasetron', 'ondansetron', 'l/r', 'tozocin', 'tazocin'
+        'liptruzet', 'co-renitec', 'ondasetron', 'ondansetron', 'l/r', 'tozocin', 'tazocin',
+        'sintrom', 'salospir', 'adalat', 'fludex', 'coveram', 'glucofree', 't4 / thyrohormone', 'controloc', 'tramal', 'tramal iv', 'ιvor', 'ivor', 'briklin', 'voncon'
     ]);
     function historicalReference(name) {
         if (withheldReferences.has(normalizeName(name))) return { withheld: true };
         const item = (A.data?.MEDICATION_CATALOG || []).find(entry => entry.name === name);
         if (!item) return null;
         return { dose: String(item.dose ?? '').trim(), frequency: String(item.frequency ?? '').trim() };
+    }
+    // The user explicitly supplied this editable example for the non-submitting demo.
+    // Prior user-entered values are unvalidated and editable in the demo only.
+    function suppliedDraft(name) {
+        if (normalizeName(name) === 'apotel') return { dose: '1000', unit: 'mg', schedule: '3', duration: '3' };
+        // The source uses a strength/dose column; never infer administration details
+        // or select a value from multiple suggestions. Only copy an unambiguous pair
+        // into this non-submitting draft, and leave route and days blank.
+        if (withheldReferences.has(normalizeName(name))) return null;
+        const item = (A.data?.MEDICATION_CATALOG || []).find(entry => entry.name === name);
+        if (!item || /Αντιπηκτικά|Αντιαιμοπεταλιακά/i.test(String(item.category))) return null;
+        const m = String(item.dose ?? '').trim().match(/^([0-9]+(?:[.,][0-9]+)?)\s*(mg|g|gr|mcg|μg|mL|ml)$/i);
+        const freq = String(item.frequency ?? '').trim();
+        if (!m || !/^[1-9][0-9]*$/.test(freq)) return null;
+        const unit = {mg:'mg',g:'g',gr:'g',mcg:'μg','μg':'μg',ml:'mL'}[m[2].toLowerCase()];
+        if (!unit) return null;
+        return {dose:m[1].replace(',','.'),unit,schedule:freq};
     }
     const templateKey = 'asklipios.postop.clinician-med-defaults.v1';
     const numeric = { dose: /^[0-9]+(?:\.[0-9]{1,3})?$/, schedule: /^[0-9]+$/, duration: /^[0-9]+$/ };
@@ -134,21 +152,13 @@
                     <button type="button" data-edit-meds>Συμπλήρωση φαρμάκων →</button>
                 </div>
                 <div id="postop-meds" style="padding-top:12px" hidden>
-                    <p>Ο κατάλογος εμφανίζει μόνο τις αρχικές ονομασίες ως μη επικυρωμένες επιλογές. Έλεγξε το σκεύασμα και τη δραστική ουσία στο επίσημο μητρώο και συμπλήρωσε τα πεδία. Προσυμπληρώνονται μόνο οι προσωπικές προεπιλογές που έχεις αποθηκεύσει ρητά, όχι τιμές από το Excel.</p>
-                    <div style="display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:8px 0">
-                        <label>Αναζήτηση στον κατάλογο<input type="search" data-catalog-search placeholder="Γράψε μέρος της ονομασίας" autocomplete="off"></label>
-                        <label>Επιλογή φαρμάκου<br><select data-catalog-select style="max-width:100%;padding:8px"></select></label>
-                        <button type="button" data-catalog-add disabled>Προσθήκη από κατάλογο</button>
-                    </div>
-                    <details data-catalog-reference hidden>
-                        <summary>Αρχικό Excel — ΜΗ ΕΠΙΚΥΡΩΜΕΝΑ στοιχεία</summary>
-                        <p>Ιστορική καταγραφή, όχι οδηγία χορήγησης. Η περιεκτικότητα σκευάσματος δεν είναι δόση ασθενούς. Καμία τιμή δεν μεταφέρεται στο προσχέδιο.</p>
-                        <p data-reference-text></p>
-                    </details>
+                    <p>Επέλεξε σκεύασμα απευθείας από τη γραμμή. Οι προσωπικές προεπιλογές και οι ρητά δοθείσες δοκιμαστικές τιμές εμφανίζονται για έλεγχο. Τα ιστορικά στοιχεία του Excel είναι ανεπαλήθευτη αναφορά, όχι οδηγία χορήγησης.</p>
+                    <div style="display:flex;justify-content:flex-end;margin:8px 0"><button type="button" data-add>＋ Προσθήκη φαρμάκου</button></div>
+                    <datalist id="postop-catalog-names"></datalist>
                     <div style="overflow:auto"><table><thead><tr>
                     ${fields.map(([, title]) => '<th scope="col">' + title + '</th>').join('')}
                     <th scope="col" style="width:130px">Ταυτότητα</th><th scope="col" style="width:250px">Προεπιλογές / αφαίρεση</th></tr></thead><tbody data-rows></tbody></table></div>
-                    <p><button type="button" data-add>＋ Φάρμακο</button></p>
+
                 </div>
                 <p data-status role="status" aria-live="polite"></p>
             </div>
@@ -159,6 +169,7 @@
         const notes = q('#postop-notes');
         const tbody = q('[data-rows]');
         const status = q('[data-status]');
+        for (const name of catalogNames) { const option = doc.createElement('option'); option.value = name; q('#postop-catalog-names').append(option); }
         q('[data-patient]').textContent = 'Ασθενής: ' + ctx.patient;
         q('[data-signer]').textContent = 'Υπογράφων ιατρός: ' + ctx.signer.name;
         let review = null;
@@ -206,7 +217,7 @@
             q('#postop-instructions').hidden = meds;
             q('[data-tab="instructions"]').setAttribute('aria-pressed', String(!meds));
             q('[data-tab="medications"]').setAttribute('aria-pressed', String(meds));
-            if (meds) q('[data-add]').focus();
+            if (meds) { if (!tbody.rows.length) addRow(); else q('[data-add]').focus(); }
             else notes.focus();
         }
         function addRow(name = '') {
@@ -230,6 +241,7 @@
                     input.step = '1';
                 }
                 input.dataset.field = key;
+                if (key === 'name') { input.setAttribute('list', 'postop-catalog-names'); input.placeholder = 'Αναζήτηση / επιλογή'; }
                 input.autocomplete = 'off';
                 input.maxLength = key === 'comments' ? 350 : 150;
                 input.setAttribute('aria-label', title);
@@ -242,55 +254,64 @@
             const identityLabel = doc.createElement('label');
             identityLabel.append(identity, ' Ελέγχθηκε');
             row.insertCell().append(identityLabel);
-            for (const input of row.querySelectorAll('[data-field="name"], [data-field="strength"]')) {
-                input.addEventListener('input', () => { identity.checked = false; });
-            }
-            row.querySelector('[data-field="name"]').value = name;
-            const remove = doc.createElement('button');
-            remove.type = 'button';
-            remove.title = 'Αφαίρεση φαρμάκου';
-            remove.setAttribute('aria-label', remove.title);
-            remove.textContent = '×';
-            remove.onclick = () => { if (checkContext()) { row.remove(); syncCount(); status.textContent = ''; } };
-            const actions = row.insertCell();
             const r = k => row.querySelector('[data-field="' + k + '"]');
-            if (catalogNames.includes(name)) {
-                const defaults = templates()[name];
-                if (defaults) {
-                    for (const [k, value] of Object.entries(defaults)) r(k).value = value;
-                    const marker = doc.createElement('small');
-                    marker.textContent = 'Προσωπική προεπιλογή · προς έλεγχο';
-                    actions.append(marker);
-                }
-                function templateButton(label, fn) {
-                    const button = doc.createElement('button');
-                    button.type = 'button';
-                    button.textContent = label;
-                    button.onclick = fn;
-                    actions.append(button);
-                }
-                templateButton('Αποθήκευση προεπιλογής', () => {
-                    if (!checkContext() || r('name').value.trim() !== name) return;
-                    const v = cleanTemplate(Object.fromEntries(['dose','unit','route','schedule','duration'].map(k => [k, r(k).value])));
-                    if (!identity.checked || !v) {
-                        status.textContent = 'Πρώτα έλεγξε την ταυτότητα και συμπλήρωσε έγκυρη δόση, μονάδα, οδό, συχνότητα και ημέρες.';
-                        return;
+            const actions = row.insertCell();
+            r('strength').addEventListener('input', () => { identity.checked = false; });
+            const remove = doc.createElement('button');
+            remove.type = 'button'; remove.title = 'Αφαίρεση φαρμάκου'; remove.setAttribute('aria-label', remove.title); remove.textContent = '×';
+            remove.onclick = () => { if (checkContext()) { row.remove(); syncCount(); status.textContent = ''; } };
+            let selected = '';
+            const reference = doc.createElement('details');
+            const summary = doc.createElement('summary'); summary.textContent = 'Αρχικό Excel (μη επικυρωμένο)';
+            const details = doc.createElement('small'); reference.append(summary, details);
+            r('name').parentElement.append(reference); reference.hidden = true;
+            function renderActions(brand) {
+                actions.replaceChildren();
+                if (catalogNames.includes(brand)) {
+                    const defaults = templates()[brand] || suppliedDraft(brand);
+                    if (defaults) {
+                        for (const [k, value] of Object.entries(defaults)) r(k).value = value;
+                        const marker = doc.createElement('small');
+                        marker.textContent = 'Προεπιλογή χρήστη / αρχικού Excel · μη επικυρωμένη, προς έλεγχο'; actions.append(marker);
                     }
-                    if (!confirm('Να αποθηκευτούν για το ' + name + ' μόνο η δόση, μονάδα, οδός, συχνότητα και ημέρες ως προσωπική προεπιλογή; Θα χρησιμοποιείται και σε μελλοντικά προσχέδια, πάντα με νέο έλεγχο.')) return;
-                    status.textContent = writeTemplate(name, v) ? 'Αποθηκεύτηκε προσωπική προεπιλογή. Δεν αποθηκεύτηκαν στοιχεία ασθενούς.' : 'Δεν ήταν δυνατή η αποθήκευση της προεπιλογής.';
-                });
-                templateButton('Διαγραφή προεπιλογής', () => {
-                    if (!checkContext() || r('name').value.trim() !== name) return;
-                    if (!Object.hasOwn(templates(), name)) { status.textContent = 'Δεν υπάρχει αποθηκευμένη προεπιλογή.'; return; }
-                    if (!confirm('Να διαγραφεί η προσωπική προεπιλογή για το ' + name + '; Η τρέχουσα γραμμή δεν αλλάζει.')) return;
-                    status.textContent = writeTemplate(name, null) ? 'Η προεπιλογή διαγράφηκε για μελλοντικά προσχέδια.' : 'Δεν ήταν δυνατή η διαγραφή της προεπιλογής.';
-                });
+                    function templateButton(label, fn) { const b = doc.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; actions.append(b); }
+                    templateButton('Αποθήκευση προεπιλογής', () => {
+                        if (!checkContext() || r('name').value.trim() !== brand) return;
+                        const v = cleanTemplate(Object.fromEntries(['dose','unit','route','schedule','duration'].map(k => [k, r(k).value])));
+                        if (!identity.checked || !v) { status.textContent = 'Πρώτα έλεγξε την ταυτότητα και συμπλήρωσε όλα τα πεδία.'; return; }
+                        if (!confirm('Να αποθηκευτούν οι τιμές για το ' + brand + ' ως προσωπική προεπιλογή; Θα απαιτείται νέος έλεγχος.')) return;
+                        status.textContent = writeTemplate(brand,v) ? 'Αποθηκεύτηκε η προσωπική προεπιλογή.' : 'Δεν ήταν δυνατή η αποθήκευση.';
+                    });
+                    templateButton('Διαγραφή προεπιλογής', () => {
+                        if (!checkContext() || r('name').value.trim() !== brand || !Object.hasOwn(templates(),brand)) return;
+                        if (confirm('Να διαγραφεί η προεπιλογή για το ' + brand + ';')) status.textContent = writeTemplate(brand,null) ? 'Διαγράφηκε η προσωπική προεπιλογή.' : 'Δεν ήταν δυνατή η διαγραφή.';
+                    });
+                }
+                actions.append(remove);
             }
-            actions.append(remove);
-            tbody.append(row);
-            row.querySelector('input').focus();
+            function choose() {
+                if (!checkContext()) return;
+                const typed = r('name').value.trim();
+                const brand = catalogNames.find(n => normalizeName(n) === normalizeName(typed));
+                if (selected === (brand || typed)) return;
+                selected = brand || typed;
+                identity.checked = false;
+                for (const [key] of fields) if (key !== 'name') r(key).value = '';
+                if (brand && Array.from(tbody.rows).some(other => other !== row && normalizeName(other.querySelector('[data-field="name"]').value) === normalizeName(brand))) {
+                    r('name').value = ''; selected = ''; reference.hidden = true; renderActions(''); syncCount(); status.textContent = 'Το φάρμακο υπάρχει ήδη στο προσχέδιο.'; return;
+                }
+                if (brand) r('name').value = brand;
+                const ref = brand ? historicalReference(brand) : null;
+                reference.hidden = !ref; reference.open = false;
+                details.textContent = !ref ? '' : ref.withheld ? 'Εκκρεμεί ταυτοποίηση της εγγραφής.' : 'Αρχική ποσότητα: ' + (ref.dose || '—') + ' · Αρχική συχνότητα: ' + (ref.frequency || '—');
+                renderActions(brand || ''); syncCount();
+            }
+            tbody.append(row); renderActions('');
+            r('name').addEventListener('input', choose); r('name').addEventListener('change', choose);
+            if (name) { r('name').value = name; choose(); }
+            r('name').focus(); syncCount();
         }
-        panel.addEventListener('input', () => { syncCount(); status.textContent = ''; });
+        panel.addEventListener('input', () => { syncCount(); });
         q('[data-close]').onclick = () => {
             if (!checkContext()) return;
             const data = read();
@@ -300,52 +321,6 @@
         q('[data-tab="instructions"]').onclick = () => show('instructions');
         q('[data-tab="medications"]').onclick = q('[data-edit-meds]').onclick = () => show('medications');
         q('[data-add]').onclick = () => addRow();
-        const search = q('[data-catalog-search]');
-        const picker = q('[data-catalog-select]');
-        const addFromCatalog = q('[data-catalog-add]');
-        const reference = q('[data-catalog-reference]');
-        function updateReference() {
-            const item = historicalReference(picker.value);
-            reference.open = false;
-            reference.hidden = !item;
-            q('[data-reference-text]').textContent = !item ? '' : item.withheld ?
-                'Οι τιμές δεν εμφανίζονται επειδή εκκρεμεί διόρθωση ή ταυτοποίηση της εγγραφής.' :
-                picker.value + ' | Αρχικό πεδίο ποσότητας: ' + (item.dose || '—') +
-                ' | Αρχικό πεδίο συχνότητας: ' + (item.frequency || '—');
-        }
-        function renderCatalog() {
-            const query = normalizeName(search.value);
-            const matches = catalogNames.filter(name => normalizeName(name).includes(query));
-            picker.replaceChildren();
-            const placeholder = doc.createElement('option');
-            placeholder.value = '';
-            placeholder.textContent = matches.length ? 'Επιλογή ονομασίας (' + matches.length + ')' :
-                catalogNames.length ? 'Δεν βρέθηκε αντιστοιχία' : 'Ο κατάλογος δεν είναι διαθέσιμος';
-            picker.append(placeholder);
-            for (const name of matches) {
-                const option = doc.createElement('option');
-                option.value = name;
-                option.textContent = name;
-                picker.append(option);
-            }
-            picker.disabled = !matches.length;
-            addFromCatalog.disabled = true;
-            updateReference();
-        }
-        search.oninput = renderCatalog;
-        picker.onchange = () => { addFromCatalog.disabled = !picker.value; updateReference(); };
-        addFromCatalog.onclick = () => {
-            if (!checkContext() || !catalogNames.includes(picker.value)) return;
-            if (read().items.some(item => normalizeName(item.name) === normalizeName(picker.value))) {
-                status.textContent = 'Η ονομασία υπάρχει ήδη στο προσχέδιο.';
-                return;
-            }
-            addRow(picker.value);
-            syncCount();
-            status.textContent = 'Προστέθηκε στο προσχέδιο. Έλεγξε ταυτότητα και αγωγή.';
-        };
-        renderCatalog();
-
         q('[data-review]').onclick = () => {
             if (!checkContext() || review) return;
             const snapshot = read();
@@ -428,5 +403,5 @@
 
     A.medications = { open: () => open('medications'), openInstructions: () => open('instructions') };
     A.modules = A.modules || {};
-    A.modules.medications = { loaded: true, version: '0.16.5' };
+    A.modules.medications = { loaded: true, version: '0.16.6' };
 })();
