@@ -1,6 +1,6 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.6
+ * Version 0.18.0-dev.7
  *
  * All-patient ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.6';
+    const VERSION = '0.18.0-dev.7';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -568,16 +568,22 @@
             #${OVERLAY_ID} .do-status{font-size:12px;color:#5b6b7b;min-width:190px;text-align:right}
             #${OVERLAY_ID} .do-shell{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) 205px}
             #${OVERLAY_ID} .do-main{overflow:auto;min-width:0;padding:0 8px 8px 0}
-            #${OVERLAY_ID} .do-board{min-width:1682px;background:#fff;border:1px solid #aaa}
-            #${OVERLAY_ID} .do-board-head,#${OVERLAY_ID} .do-patient-row{display:grid;grid-template-columns:148px 66px 208px 134px 340px 184px 170px 170px minmax(260px,1fr)}
+            #${OVERLAY_ID} .do-board{min-width:1580px;background:#fff;border:1px solid #aaa}
+            #${OVERLAY_ID} .do-board-head,#${OVERLAY_ID} .do-patient-row{display:grid;grid-template-columns:180px 66px 208px 340px 184px 170px 170px minmax(260px,1fr)}
             #${OVERLAY_ID} .do-board-head{position:sticky;top:0;z-index:10;background:#d9eaf7;color:#111;border-bottom:1px solid #888;font-size:11px;font-weight:700}
             #${OVERLAY_ID} .do-board-head>div{padding:9px 8px;border-right:1px solid #d9e2eb}
             #${OVERLAY_ID} .do-patient-row{border-bottom:1px solid #bbb;align-items:stretch;background:#fff}
             #${OVERLAY_ID} .do-patient-row:nth-child(odd){background:#fbfcfe}
             #${OVERLAY_ID} .do-patient-row:last-child{border-bottom:0}
             #${OVERLAY_ID} .do-cell{padding:8px;overflow-wrap:anywhere;border-right:1px solid #ccc;min-width:0;font-size:12px;line-height:1.28;position:relative}
-            #${OVERLAY_ID} .do-patient-name{font-weight:700;color:#154f92;margin-top:3px;word-break:break-word}
-            #${OVERLAY_ID} .do-bed{font-size:17px;font-weight:700;color:#0a58ad}
+            #${OVERLAY_ID} .do-identity{display:grid;grid-template-rows:1fr 1fr}
+            #${OVERLAY_ID} .do-identity-top{display:flex;flex-direction:column;justify-content:center;gap:4px;padding-bottom:6px}
+            #${OVERLAY_ID} .do-location{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}
+            #${OVERLAY_ID} .do-bed{font-size:15px;font-weight:700;color:#0a58ad}
+            #${OVERLAY_ID} .do-patient-id{font-size:10.5px;font-weight:400;color:#48525a;font-variant-numeric:tabular-nums}
+            #${OVERLAY_ID} .do-patient-name{font-size:13px;font-weight:700;color:#154f92}
+            #${OVERLAY_ID} .do-attending{display:flex;flex-direction:column;justify-content:center;gap:3px;padding-top:6px;border-top:1px dashed #8395a5;font-size:11.5px;color:#213951}
+            #${OVERLAY_ID} .do-attending-label{font-size:10px;color:#556779}
             #${OVERLAY_ID} .do-age{font-weight:700}
             #${OVERLAY_ID} .do-muted{color:#555;font-size:11px}
             #${OVERLAY_ID} .do-postop{display:inline-block;margin-top:5px;padding:3px 6px;border-radius:0;background:#e6f4ea;color:#26743b;font-size:10px;font-weight:700}
@@ -791,13 +797,19 @@
                 '<div class="do-warning">Εκτός νοσηλείας η τοπική ημερομηνία</div>'}`;
     }
 
+    function identityHtml(data) {
+        return `<div class="do-identity-top">
+                <div class="do-location"><span class="do-bed">${escapeHtml(data.room)}/${escapeHtml(data.bed)}</span>
+                    <span class="do-patient-id">${escapeHtml(data.encounterNr)}</span></div>
+                <div class="do-patient-name">${escapeHtml(data.name || '—')}</div>
+            </div>
+            <div class="do-attending"><span class="do-attending-label">Θεράπων</span>
+                <span>${escapeHtml(data.doctor || '—')}</span></div>`;
+    }
+
     function summaryCells(data) {
         return `
-            <div class="do-cell">
-                <div class="do-bed">${escapeHtml(data.room)}/${escapeHtml(data.bed)}</div>
-                <div class="do-patient-name">${escapeHtml(data.name || '—')}</div>
-                <div class="do-muted">${escapeHtml(data.encounterNr)}</div>
-            </div>
+            <div class="do-cell do-identity">${identityHtml(data)}</div>
             <div class="do-cell">
                 <div class="do-age" title="${escapeHtml(data.ageSource)}">${data.age ? `${escapeHtml(data.age)} ετών` : '—'}</div>
             </div>
@@ -812,7 +824,6 @@
                     ${data.manualSurgeryDate ? '<button type="button" class="do-secondary" data-reset-surgery>Επαναφορά</button>' : ''}
                 </details>
             </div>
-            <div class="do-cell">${escapeHtml(data.doctor || '—')}</div>
             <div class="do-cell">${labsHtml(data.labs)}
                 ${data.labNotice ? `<div class="do-lab-notice">${escapeHtml(data.labNotice)}</div>` : ''}
                 ${A.labCheck && !Object.keys(data.labs).length ? '<button type="button" class="do-secondary" data-lab-check>Έλεγχος εργαστηριακών</button>' : ''}</div>`;
@@ -1086,11 +1097,57 @@
         };
     }
 
+    // Read only the action label. A diagnosis, doctor name or registration
+    // date elsewhere in the row is not evidence that surgery took place.
+    function isImaging(label) {
+        const words = label.replace(/\./g, '').replace(/[^\p{L}\d]+/gu, ' ');
+        return /(?:^| )(?:ΑΞΟΝΙΚΗ|ΜΑΓΝΗΤΙΚΗ|ΜΑΓΝΗΤΙΚΟΥ ΣΥΝΤΟΝΙΣΜΟΥ|ΤΟΜΟΓΡΑΦ|ΑΚΤΙΝΟΓΡΑΦ|ΥΠΕΡΗΧΟΓΡΑΦ|ΑΠΕΙΚΟΝΙΣ)/.test(words)
+            || /(?:^| )(?:COMPUTED TOMOGRAPH|MAGNETIC RESONANCE|X RAY)/.test(words)
+            || /(?:^| )(?:CT|MRI|MRT|MR|MDCT|MSCT|CTA|MRA|ΑΤ|ΜΤ)(?: |$)/.test(words);
+    }
+
+    // Match the start of the performed procedure, not a surgical term in a
+    // reason for referral such as "physiotherapy after arthroplasty".
+    const OPERATIVE_LABELS = [
+        /^(?:ΟΛΙΚΗ |ΜΕΡΙΚΗ |ΑΝΑΣΤΡΟΦΗ |ΗΜΙ|ΑΝΑΘΕΩΡΗΣΗ )?ΑΡΘΡΟΠΛΑΣΤΙΚ/,
+        /^(?:ΑΡΘΡΟΣΚΟΠ|ΑΡΘΡΟΔΕΣ|ΑΡΘΡΟΤΟΜ|ΕΜΦΥΤΕΥΣΗ ΕΝΔΟΠΡΟΘΕΣ)/,
+        /^ΑΝΟΙ[ΚΧ]ΤΗ (?:ΑΝΑΤΑΞΗ|ΧΕΙΡΟΥΡΓΙΚ|ΑΠΟΚΑΤΑΣΤΑΣΗ)/,
+        /^(?:ΚΛΕΙΣΤΗ ΑΝΑΤΑΞΗ (?:ΚΑΙ |ΜΕ )?)?(?:ΕΣΩΤΕΡΙΚΗ |ΕΞΩΤΕΡΙΚΗ |ΔΙΑΔΕΡΜΙΚΗ )?ΟΣΤΕΟΣΥΝΘΕΣ/,
+        /^(?:ΚΛΕΙΣΤΗ ΑΝΑΤΑΞΗ (?:ΚΑΙ |ΜΕ )?)?ΕΝΔΟΜΥΕΛΙΚΗ ΗΛΩΣ/,
+        /^(?:ΟΣΤΕΟΤΟΜ|ΑΦΑΙΡΕΣΗ ΥΛΙΚΩΝ ΟΣΤΕΟΣΥΝΘΕΣΗΣ|ΑΚΡΩΤΗΡΙΑΣΜ|ΚΥΦΟΠΛΑΣΤΙΚ|ΣΠΟΝΔΥΛΟΔΕΣ)/,
+        /^ΧΕΙΡΟΥΡΓΙΚΗ (?:ΕΠΕΜΒΑΣΗ|ΑΠΟΚΑΤΑΣΤΑΣΗ|ΣΤΑΘΕΡΟΠΟΙΗΣΗ|ΑΝΤΙΜΕΤΩΠΙΣΗ)/,
+        /^(?:ΧΕΙΡΟΥΡΓΙΚΟΣ ΚΑΘΑΡΙΣΜΟΣ|ΣΥΝΔΕΣΜΟΠΛΑΣΤΙΚ|ΜΗΝΙΣΚΕΚΤΟΜ)/,
+        /^ΕΠΕΜΒΑΣΕΙΣ (?:ΤΩΝ ΤΕΝΟΝΤΩΝ|ΣΤΟΥΣ ΣΥΝΔΕΣΜΟΥΣ)/,
+        /^ΣΥΡΡΑΦΗ (?:ΤΕΝΟΝΤ|ΜΗΝΙΣΚ|ΣΤΡΟΦΙΚ)/,
+        /^(?:ORIF|TKA|THA|RTSA)\b/
+    ];
+
+    function surgicalName(label) {
+        return OPERATIVE_LABELS.some(pattern => pattern.test(label));
+    }
+
+
+    // Only codes with a surgical description from the configured presets
+    // qualify. The same catalogue also contains injections and other acts.
+    function surgeryCodes() {
+        const codes = new Set();
+        for (const options of Object.values(A.data?.MEDICAL_ACT_OPTIONS || {})) {
+            if (!Array.isArray(options)) continue;
+            for (const act of options) {
+                const label = normalizeText(act?.name);
+                if (act?.code && surgicalName(label) && !isImaging(label)) codes.add(String(act.code).trim());
+            }
+        }
+        return codes;
+    }
+
     function actExecution(doc, admissionDate, day) {
         const dates = [];
         const linkedDates = [];
+        const knownCodes = surgeryCodes();
         let executionColumn = -1;
-        let hasActs = false;
+        let actionColumn = -1;
+        let hasSurgery = false;
         for (const row of doc.querySelectorAll('#medacts-table tr')) {
             const cells = rowCells(row);
             const header = cells.findIndex(cell =>
@@ -1098,34 +1155,40 @@
             );
             if (header >= 0) {
                 executionColumn = header;
+                actionColumn = cells.findIndex(cell =>
+                    /^(?:ΤΡΕΧΟΥΣΕΣ ΕΓΓΡΑΦΕΣ|(?:ΙΑΤΡΙΚΗ )?ΠΡΑΞΗ|(?:ΙΑΤΡΙΚΕΣ )?ΠΡΑΞΕΙΣ|ΠΕΡΙΓΡΑΦΗ|ΕΠΕΜΒΑΣΗ)/.test(normalizeText(compactText(cell))));
                 continue;
             }
             if (!row.hasAttribute('data-id') && row.getAttribute('data-type') !== 'drg') continue;
             if (row.matches('.strike,[data-cancelled="1"],[data-cancelled="true"],[data-deleted="1"]')
                 || row.querySelector('.strike,del,s')) continue;
-            hasActs = true;
-            if (executionColumn < 0 || !cells[executionColumn]) continue;
-            const date = normalizeDate(compactText(cells[executionColumn]));
-            if (!date) continue;
-            dates.push(date);
 
-            // A linked procedure is a better match when several acts exist.
-            // Neither the report itself nor its date is required. Never run onclick.
+            const label = normalizeText(compactText(cells[actionColumn >= 0 ? actionColumn : 1]));
+            const code = label.match(/\b\d{3}(?:\.\d{2}){2,3}\b(?!\.\d)/)?.[0];
+            const name = (code ? label.replace(code, '') : label).replace(/^[^\p{L}\d]+/u, '');
+            if (isImaging(name)) continue;
+
+            // Prefer a linked procedure, but always use its execution date.
             const linked = /^[1-9]\d*$/.test(row.getAttribute('data-op-doc-id') || '')
                 || [...row.querySelectorAll('[onclick]')].some(control => {
-                    const code = control.getAttribute('onclick') || '';
-                    return /deleteDrgMedActComplete\s*\(/.test(code)
-                        && normalizeText(code).includes('ΣΤΟ ΠΡΑΚΤΙΚΟ ΧΕΙΡΟΥΡΓΕΙΟΥ');
+                    const handler = control.getAttribute('onclick') || '';
+                    return /deleteDrgMedActComplete\s*\(/.test(handler)
+                        && normalizeText(handler).includes('ΣΤΟ ΠΡΑΚΤΙΚΟ ΧΕΙΡΟΥΡΓΕΙΟΥ');
                 });
-            if (linked) linkedDates.push(date);
+            if (!linked && !knownCodes.has(code) && !surgicalName(name)) continue;
+            hasSurgery = true;
+            if (executionColumn < 0 || !cells[executionColumn]) continue;
+            const date = normalizeDate(compactText(cells[executionColumn]));
+            if (date) (linked ? linkedDates : dates).push(date);
         }
         const linked = latestInStay(linkedDates, admissionDate, day);
         return {
             executionDate: linked || latestInStay(dates, admissionDate, day),
             linked: Boolean(linked),
-            hasActs
+            hasSurgery
         };
     }
+
 
     function latestInStay(dates, admissionDate, day = todayIso()) {
         return dates.map(normalizeDate).filter(date => date && date <= day && (!admissionDate || date >= admissionDate))
@@ -1138,7 +1201,7 @@
         if (manual) return { surgeryDate: manual, surgerySource: 'Τοπική διόρθωση' };
         if (execution) return {
             surgeryDate: execution,
-            surgerySource: data.linked ? 'Εκτέλεση πράξης με πρακτικό' : 'Εκτέλεση ιατρικής πράξης'
+            surgerySource: data.linked ? 'Εκτέλεση πράξης με πρακτικό' : 'Εκτέλεση χειρουργικής πράξης'
         };
         return { surgeryDate: '', surgerySource: '' };
     }
@@ -1298,94 +1361,162 @@
         return results;
     }
 
-    function alternativeLabView(doc, patient, admission, day) {
-        const path = '/modules/nursing/nursing-station-patient-informational.php';
-        const origin = window.location.origin;
-        const pn = patient.encounterNr;
-        const ward = getWardNumber();
+    // The card's "Όλες" and "Νοσηλεία" links can both return the same
+    // empty accordion. Use Care's separate laboratory screen for this bed.
+    function laboratoryUrl(patient, day) {
         const [year, month, date] = day.split('-');
-        let stay;
-        // Only use the two results controls that Care offers for this exact
-        // encounter. Some versions supply an empty secondary encounter_nr.
-        for (const a of doc.querySelectorAll('a[href]')) {
-            const name = normalizeText(compactText(a));
-            if (name !== 'ΟΛΕΣ' && name !== 'ΝΟΣΗΛΕΙΑ') continue;
-            let source;
-            try { source = new URL(a.getAttribute('href'), origin + path); } catch { continue; }
-            if (source.origin !== origin || source.pathname !== path || source.username || source.password) continue;
-            const p = source.searchParams;
-            if (p.get('pn') !== pn || p.get('ward_nr') !== ward || p.getAll('pn').length !== 1
-                || p.getAll('ward_nr').length !== 1 || p.getAll('encounter_nr').some(v => v && v !== pn)) continue;
-            if ([...p.keys()].some(k => !/^(?:lang|encounter_nr|ward_nr|station|pn|pyear|pmonth|pday|dept_nr|show_all_lab_exams)$/.test(k))) continue;
-            const all = name === 'ΟΛΕΣ';
-            if (all && (!admission || p.get('show_all_lab_exams') !== '1')) continue;
-            if (!all && p.get('show_all_lab_exams') === '1') continue;
-            // Do not replay a page-provided URL, session token, or any form action.
-            const url = new URL(path, origin);
-            const params = {
-                lang: 'gr', encounter_nr: p.get('encounter_nr') || '', ward_nr: ward,
-                station: p.get('station') || 'Ορθοπαιδική', pn,
-                pyear: year, pmonth: month, pday: date, dept_nr: p.get('dept_nr') || ''
-            };
-            for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-            if (all) {
-                url.searchParams.set('show_all_lab_exams', '1');
-                return { url: url.href, from: admission };
-            }
-            stay = { url: url.href, from: '' };
-        }
-        if (stay) return stay;
-
-        // A chart with no results controls may use the separate laboratory page.
-        const url = new URL('/modules/nursing/nursing-station-patient-laboratory.php', origin);
+        const url = new URL('/modules/nursing/nursing-station-patient-laboratory.php', window.location.origin);
         const params = {
-            lang: 'gr', rm: patient.room || '', bd: patient.bed || '', pn,
+            lang: 'gr', rm: patient.room || '', bd: patient.bed || '', pn: patient.encounterNr,
             pyear: year, pmonth: month, pday: date,
             tb: '99ccff', tt: '330066', bb: 'ffffff', d: '1',
-            station: 'ΟΡΘΟΠΑΙΔΙΚΗ', dept_nr: '81', ward_nr: ward
+            station: 'ΟΡΘΟΠΑΙΔΙΚΗ', dept_nr: '81', ward_nr: getWardNumber()
         };
         for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-        return { url: url.href, from: '' };
+        return url.href;
+    }
+
+    function stayLabs(doc, from, day) {
+        // A series can span several admissions even when a single stay is visible.
+        // Cut the series BEFORE choosing either reading for the trend.
+        if (!from) {
+            const modes = [...doc.querySelectorAll('input[type="hidden"][name="show_all_lab_exams"]')];
+            if (!modes.length || !modes.every(el => el.getAttribute('value') === '0')) return null;
+        }
+        return extractComparedLabs(doc, from, day);
+    }
+
+    function laboratoryMatches(doc, encounterNr) {
+        // Both views in Care provide these fields. A room or bed is not an identifier.
+        return documentMatches(doc, encounterNr)
+            && [...doc.querySelectorAll('input[name="pn"]')].some(el => el.getAttribute('value') === encounterNr)
+            && [...doc.querySelectorAll('input[name="ward_nr"]')].some(el => el.getAttribute('value') === getWardNumber());
+    }
+
+    function pendingLabTable(doc) {
+        const scope = laboratoryScope(doc);
+        if (scope) return !scope.querySelector('tr,[data-values],[data-subname]');
+        // A switch may be present before the results container is attached.
+        return !!doc.querySelector('a[href*="show_all_lab_exams"]')
+            && !doc.querySelector('[data-values],[data-subname]');
+    }
+
+    // Some installations populate #lab_results after the document loads. Only
+    // for a verified but empty placeholder, let the same Care view finish in a
+    // temporary frame. No clicks, form submissions or replay of page-supplied URLs.
+    function renderedStayLabs(url, patient, from, day, signal) {
+        const host = getDocument();
+        if (!host?.body || signal.aborted) return null;
+        return new Promise(resolve => {
+            const frame = host.createElement('iframe');
+            frame.hidden = true;
+            frame.setAttribute('aria-hidden', 'true');
+            frame.setAttribute('sandbox', 'allow-same-origin allow-scripts');
+            frame.setAttribute('title', 'Ανάγνωση εργαστηριακών');
+            let observer, settle, done = false;
+            const timeout = setTimeout(() => finish(null), 6000);
+            const cancel = () => finish(null);
+            function finish(result) {
+                if (done) return;
+                done = true;
+                clearTimeout(timeout);
+                clearTimeout(settle);
+                observer?.disconnect();
+                signal.removeEventListener('abort', cancel);
+                frame.onload = frame.onerror = null;
+                frame.remove();
+                resolve(result);
+            }
+            function verified() {
+                const doc = frame.contentDocument;
+                return !signal.aborted && getDocument() === host && doc?.URL === url
+                    && laboratoryMatches(doc, patient.encounterNr) ? doc : null;
+            }
+            function read() {
+                try {
+                    const doc = verified();
+                    if (!doc) return finish({ unverified: true });
+                    const labs = stayLabs(doc, from, day);
+                    if (labs && Object.keys(labs).length) finish({ labs });
+                } catch { finish(null); }
+            }
+            function changed() {
+                if (done) return;
+                clearTimeout(settle);
+                settle = setTimeout(read, 180);
+            }
+            frame.onload = () => {
+                try {
+                    const doc = verified();
+                    if (!doc || observer) return finish({ unverified: true });
+                    observer = new MutationObserver(changed);
+                    observer.observe(laboratoryScope(doc)?.parentElement || doc.body, {
+                        childList: true, subtree: true, characterData: true,
+                        attributes: true, attributeFilter: ['data-values', 'data-subname']
+                    });
+                    changed();
+                } catch { finish(null); }
+            };
+            frame.onerror = cancel;
+            signal.addEventListener('abort', cancel, { once: true });
+            try {
+                frame.src = url;
+                host.body.appendChild(frame);
+            } catch { finish(null); }
+        });
     }
 
     async function readPatientLabs(doc, patient, admission, day, signal) {
-        let view, other, phase = 'parse-chart';
+        let url, other, phase = 'parse-chart';
         const unavailable = (labNotice, reason) => {
             const labs = {};
-            // The optional DEV tool keeps only fixed structural flags in memory.
-            // Nothing is written to clinical data or the overview's patient store.
-            A.labCheck?.remember(labs, reason, doc, view?.url, other);
+            A.labCheck?.remember(labs, reason, doc, url, other);
             return { labs, labNotice };
         };
-        if (!doc) return unavailable('Δεν επιβεβαιώθηκε η καρτέλα.', 'unverified-chart');
+        signal.throwIfAborted();
+        if (!documentMatches(doc, patient.encounterNr)) {
+            return unavailable('Δεν επιβεβαιώθηκε η καρτέλα.', 'unverified-chart');
+        }
         try {
-            const labs = extractComparedLabs(doc);
-            if (Object.keys(labs).length) return { labs, labNotice: '' };
+            const from = normalizeDate(admission);
+            const labs = stayLabs(doc, from, day);
+            if (labs && Object.keys(labs).length) return { labs, labNotice: '' };
 
-            // One extra GET only for a patient with no readings. Never merge patients,
-            // compare across stays in the all-results view or reuse stale values.
-            phase = 'choose-view';
-            view = alternativeLabView(doc, patient, admission, day);
-            signal.throwIfAborted();
             phase = 'fetch-view';
-            const response = await readCare(view.url, signal);
+            url = laboratoryUrl(patient, day);
+            const response = await readCare(url, signal);
             signal.throwIfAborted();
-            if (!documentMatches(response, patient.encounterNr)) {
+            if (!laboratoryMatches(response, patient.encounterNr)) {
                 return unavailable('Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.', 'unverified-view');
             }
             other = response;
             phase = 'parse-view';
-            const recovered = extractComparedLabs(other, view.from, day);
-            if (Object.keys(recovered).length) return { labs: recovered, labNotice: '' };
-            const hasTable = [doc, other].some(page => laboratoryScope(page) || page.querySelector('[data-subname]'));
+            const recovered = stayLabs(other, from, day);
+            if (recovered && Object.keys(recovered).length) return { labs: recovered, labNotice: '' };
+            if (pendingLabTable(other)) {
+                phase = 'render-view';
+                const rendered = await renderedStayLabs(url, patient, from, day, signal);
+                signal.throwIfAborted();
+                if (rendered?.labs) return { labs: rendered.labs, labNotice: '' };
+                if (rendered?.unverified) {
+                    return unavailable('Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.', 'unverified-view');
+                }
+                return unavailable('Δεν φορτώθηκαν τιμές στον πίνακα εργαστηριακών.', phase);
+            }
+            if (!recovered) {
+                return unavailable('Δεν επιβεβαιώθηκε το διάστημα νοσηλείας.', 'unknown-stay');
+            }
+            if (Object.keys(extractComparedLabs(other)).length) {
+                return unavailable('Δεν βρέθηκαν τιμές από την εισαγωγή έως σήμερα.', 'outside-stay');
+            }
+            const hasTable = laboratoryScope(other) || other.querySelector('[data-subname]');
             return unavailable(hasTable ? 'Δεν βρέθηκαν αναγνώσιμες τιμές για τη νοσηλεία.'
-                : 'Δεν βρέθηκε πίνακας αποτελεσμάτων.', hasTable ? 'unreadable' : 'missing-table');
+                : 'Δεν βρέθηκε πίνακας εργαστηριακών.', hasTable ? 'unreadable' : 'missing-table');
         } catch {
             signal.throwIfAborted();
             return unavailable('Αποτυχία ανάγνωσης εργαστηριακών.', phase);
         }
     }
-
 
     async function fetchPatientSnapshot(patient, signal, day) {
         const { encounterNr, plan } = patient;
@@ -1423,7 +1554,7 @@
         if (!record?.name && !patient.name) problems.push('Χωρίς επιβεβαιωμένο όνομα');
         if (!age) problems.push('Λείπει ηλικία');
         if (!admissionDate) problems.push('Λείπει εισαγωγή');
-        if (act.hasActs && !act.executionDate) problems.push('Χωρίς έγκυρη ημερομηνία εκτέλεσης');
+        if (act.hasSurgery && !act.executionDate) problems.push('Χωρίς έγκυρη ημερομηνία χειρουργείου');
         return {
             ...demographicsData,
             name: record?.name || patient.name,
@@ -1535,10 +1666,9 @@
             .join('');
         return `
             <section class="patient-row">
-                <div class="patient"><b>${escapeHtml(patient.room)}/${escapeHtml(patient.bed)}</b><br>${escapeHtml(patient.name)}<br><small>${escapeHtml(patient.encounterNr)}</small></div>
+                <div class="patient">${identityHtml(patient)}</div>
                 <div><b>${patient.age ? `${escapeHtml(patient.age)} ετών` : '—'}</b></div>
                 <div>${stayHtml(patient, true)}</div>
-                <div>${escapeHtml(patient.doctor || '—')}</div>
                 <div class="labs">${patient.labNotice ? escapeHtml(patient.labNotice) : labsHtml(patient.labs, true)}</div>
                 <div>${escapeHtml([anticoag?.title, patient.anticoagulationTiming, patient.anticoagulationStoppedDate ? `διακοπή ${formatGreekDate(patient.anticoagulationStoppedDate)}` : ''].filter(Boolean).join(' · ') || '—')}</div>
                 <div>${escapeHtml((patient.comorbidities || []).join(', ') || '—')}</div>
@@ -1566,14 +1696,21 @@
                 h1{font-size:12pt;margin:0 0 1mm}
                 .notes{width:42%;white-space:pre-wrap;font-size:6.3pt}
                 .board{border:.25mm solid #777}
-                .head,.patient-row{display:grid;grid-template-columns:18mm 11mm 29mm 19mm 38mm 21mm 19mm 16mm minmax(27mm,1fr)}
+                .head,.patient-row{display:grid;grid-template-columns:27mm 10mm 30mm 41mm 22mm 21mm 17mm minmax(30mm,1fr)}
                 .head{font-weight:bold;background:#eaf1f8;color:#163f70}
                 .head>div,.patient-row>div{border-right:.2mm solid #aaa;padding:1.2mm;overflow-wrap:anywhere}
                 .head>div:last-child,.patient-row>div:last-child{border-right:0}
                 .patient-row{border-top:.2mm solid #aaa;break-inside:avoid;line-height:1.18;min-height:16mm}
                 .patient-row:nth-child(odd){background:#fafafa}
-                .patient b{font-size:7pt;color:#0d4f99}
-                small{font-size:5.3pt;color:#555}
+                .patient{display:grid;grid-template-rows:1fr 1fr}
+                .do-identity-top,.do-attending{display:flex;flex-direction:column;justify-content:center;gap:.45mm}
+                .do-identity-top{padding-bottom:.8mm}
+                .do-location{display:flex;align-items:baseline;justify-content:space-between;gap:1mm;flex-wrap:wrap}
+                .do-bed{font-size:7pt;font-weight:bold;color:#0d4f99}
+                .do-patient-id{font-size:5.4pt;color:#444}
+                .do-patient-name{font-size:6.5pt;font-weight:bold}
+                .do-attending{border-top:.22mm dashed #888;padding-top:.8mm;font-size:5.7pt}
+                .do-attending-label{font-size:5.2pt;color:#444}
                 .do-print-labs{font-variant-numeric:tabular-nums;line-height:1.2}
                 .do-print-labs+.do-print-labs{margin-top:.45mm}
                 .do-print-labs time{display:block;color:#444;font-weight:bold;border-bottom:.15mm solid #bbb}
@@ -1585,7 +1722,7 @@
             </style></head><body>
             <header><div><h1>Ασκληπιός — Ημερήσια Επισκόπηση</h1><div>${formatGreekDate(boardDay)} · Θάλαμος ${escapeHtml(getWardNumber())} · ${patients.length} ασθενείς</div></div><div class="notes"><b>Σημειώσεις ημέρας</b><br>${escapeHtml(state.dailyNotes[boardDay] || '—')}</div></header>
             <main class="board">
-                <div class="head"><div>Ασθενής</div><div>Ηλικία</div><div>Περιστατικό / Εισαγωγή</div><div>Θεράπων</div><div>Εργαστηριακά</div><div>Αντιπηκτική</div><div>Συννοσηρότητες</div><div>Μεταγγίσεις</div><div>Εκκρεμότητες</div></div>
+                <div class="head"><div>Ασθενής / Θεράπων</div><div>Ηλικία</div><div>Περιστατικό / Εισαγωγή</div><div>Εργαστηριακά</div><div>Αντιπηκτική</div><div>Συννοσηρότητες</div><div>Μεταγγίσεις</div><div>Εκκρεμότητες</div></div>
                 ${patients.map(printablePatientRow).join('')}
             </main>
             <script>window.addEventListener('load',()=>setTimeout(()=>window.print(),180));<\/script>
@@ -1623,10 +1760,9 @@
                 <main class="do-main">
                     <div class="do-board">
                         <div class="do-board-head">
-                            <div>Θάλαμος / Κλίνη<br>Ασθενής</div>
+                            <div>Θάλαμος / Κλίνη<br>Ασθενής / Θεράπων</div>
                             <div>Ηλικία</div>
                             <div>Περιστατικό<br><span class="do-muted">εισαγωγή / ΜΤΧ</span></div>
-                            <div>Θεράπων</div>
                             <div>Εργαστηριακά</div>
                             <div>Αντιπηκτική αγωγή</div>
                             <div>Συννοσηρότητες</div>

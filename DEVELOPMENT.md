@@ -19,6 +19,13 @@ The development loader has its own script name and update/download URLs. All DEV
 2. Reload the entire Care tab. The collapsed header and the daily overview should both show `DEV` and the installed loader version. If a duplicate warning appears, keep only the DEV script enabled and reload. There is no need to delete saved settings.
 3. If the panel reports a module version mismatch, reinstall the DEV loader and reload the tab. Report the two versions shown in the warning without including any patient details.
 
+## Daily overview checks
+
+- The overview uses the admission date through the board date for both values of a trend. Without an admission date, it requires explicit current-stay mode. Test with a historical result, a current result, and a mismatched encounter.
+- If the chart has no usable values, the reader requests the dedicated laboratory page for the encounter and ward. A verified empty placeholder can trigger one additional load of the same view in a temporary frame for up to six seconds. Closing the overview cancels this read.
+- Test an operation followed by a scan and a separate case with scans only. The postoperative day uses the execution date of a linked operation, then a recognized surgical code or description. A local override takes precedence.
+- Check that the eight columns line up on screen and paper, including both names in the first cell.
+
 ## Compare missing lab results in DEV
 
 1. In a test session, wait for the overview refresh to finish. Choose **Έλεγχος εργαστηριακών** on one empty row. The overview closes and a toolbar appears.

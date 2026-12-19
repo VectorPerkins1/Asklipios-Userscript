@@ -39,7 +39,8 @@
         'wrapped-table', 'standalone-table', 'nested-view', 'numeric-cell', 'empty-series',
         'label-variant', 'replaced-chars', 'date-cell', 'row-width-mismatch', 'spanned-columns',
         'parse-chart', 'choose-view', 'fetch-view', 'parse-view', 'unverified-chart',
-        'unverified-view', 'unreadable', 'missing-table', 'no-trace'
+        'unverified-view', 'unreadable', 'missing-table', 'no-trace',
+        'render-view', 'unknown-stay', 'outside-stay'
     ]);
     const clean = list => [...new Set((Array.isArray(list) ? list : []).filter(s => vocabulary.has(s)))];
     function route(raw) {
@@ -50,7 +51,7 @@
             for (const key of parameters) if (url.searchParams.has(key)) flags.push(key);
             if (url.searchParams.get('show_all_lab_exams') === '1') flags.push('all-view');
             else if (url.searchParams.has('show_all_lab_exams')) flags.push('stay-view');
-            else if (flags[0] === 'card') flags.push('stay-default');
+            else if (flags[0] === 'card' || flags[0] === 'laboratory') flags.push('stay-default');
             return flags;
         } catch { return ['unknown-view']; }
     }
@@ -302,7 +303,7 @@
     }
 
     A.labCheck = { remember, start };
-    A.modules.labCheck = { loaded:true, version:'0.18.0-dev.6' };
+    A.modules.labCheck = { loaded:true, version:'0.18.0-dev.7' };
     window.addEventListener('focus', () => sync());
     window.addEventListener('pageshow', () => sync());
     sync();

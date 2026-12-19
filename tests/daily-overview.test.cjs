@@ -15,11 +15,11 @@ function load(runtime = {}, globals = {}) {
         postoperativeLabel, nursingDetails, demographics, patientLink, currentPatients, documentMatches,
         actExecution, surgerySummary, latestInStay, targetForLabElement, extractComparedLabs, labsHtml,
         parseLabSeries, labTrend, labComparisonText, fetchPatientSnapshot, syncPatients, currentPatientData,
-        readPatientLabs, alternativeLabView };`;
+        readPatientLabs, laboratoryUrl, summaryCells, printablePatientRow, surgeryCodes };`;
     vm.runInNewContext(source.replace('    A.dailyOverview = {', exports + ' A.dailyOverview = {'), {
         window, console: { log() {}, warn() {} }, URL, AbortController, AbortSignal, ...globals
     });
-    return { ...window.test, api: window.Asklipios.dailyOverview };
+    return { ...window.test, api: window.Asklipios.dailyOverview, app: window.Asklipios };
 }
 const board = load();
 
@@ -101,11 +101,12 @@ test('admission links are same-origin and have an exact, unambiguous number', ()
     assert.equal(board.documentMatches(doc, '12'), false);
 });
 
-function actRow(texts, { header = false, linked = false, cancelled = false } = {}) {
+function actRow(texts, { header = false, linked = false, cancelled = false, opDoc = '' } = {}) {
     return {
         children: texts.map(textContent => ({ tagName: 'TD', textContent })),
         hasAttribute: key => key === 'data-id' && !header,
-        getAttribute: () => null, matches: () => cancelled, querySelector: () => null,
+        getAttribute: key => key === 'data-op-doc-id' ? opDoc : null,
+        matches: () => cancelled, querySelector: () => null,
         querySelectorAll: () => linked ? [{ getAttribute: () => "deleteDrgMedActComplete('Χρήση στο πρακτικό χειρουργείου')" }] : []
     };
 }
@@ -127,11 +128,11 @@ function execution(...rows) {
 }
 
 test('MTX uses execution, even with no report and a different registration date', () => {
-    const row = actRow(['15/04/2026', 'A', '13/04/2026 17:00:00']);
+    const row = actRow(['15/04/2026', 'Ανοικτή ανάταξη κατάγματος', '13/04/2026 17:00:00']);
     const result = execution(header, row);
     assert.equal(result.executionDate, '2026-04-13');
     assert.equal(board.postoperativeLabel(result.executionDate, '2026-04-15'), '2η ΜΤΧ');
-    const invalid = [execution(row), execution(header, actRow(['15/04/2026', 'B', '']))];
+    const invalid = [execution(row), execution(header, actRow(['15/04/2026', 'Οστεοσύνθεση', '']))];
     for (const act of invalid) {
         assert.equal(act.executionDate, '');
         assert.equal(board.surgerySummary({ ...act, reportDate: '2026-04-14', savedSurgeryDate: '2026-04-15' }).surgeryDate, '');
@@ -141,8 +142,8 @@ test('MTX uses execution, even with no report and a different registration date'
 test('reject cancelled, future and earlier acts and prefer operations linked to a report', () => {
     const rows = [
         header,
-        actRow(['13/04/2026', 'A', '09/04/2026']),
-        actRow(['11/04/2026', 'B', '10/04/2026']),
+        actRow(['13/04/2026', 'Οστεοσύνθεση', '09/04/2026']),
+        actRow(['11/04/2026', 'Αρθροσκόπηση γόνατος', '10/04/2026']),
         actRow(['11/04/2026', 'C', '11/04/2026'], { linked: true, cancelled: true }),
         actRow(['11/04/2026', 'D', '01/04/2026'], { linked: true }),
         actRow(['12/04/2026', 'E', '16/04/2026'], { linked: true })
@@ -152,6 +153,62 @@ test('reject cancelled, future and earlier acts and prefer operations linked to 
     rows.push(actRow(['14/04/2026', 'G', '04/04/2026'], { linked: true }));
     assert.equal(execution(...rows).executionDate, '2026-04-08');
     assert.equal(execution(...rows).linked, true);
+});
+
+test('a later scan or injection cannot move the postoperative day, even when it mentions surgery', () => {
+    const surgery = actRow(['14/04/2026', '379.04.02.06<-> - Ανοικτή ανάταξη', '10/04/2026']);
+    for (const label of [
+        'Αξονική τομογραφία μετά από οστεοσύνθεση', 'ΜΑΓΝΗΤΙΚΗ ΤΟΜΟΓΡΑΦΙΑ (MRI)',
+        'Απεικόνιση μαγνητικού συντονισμού', 'CT', 'M.R.I. γόνατος', 'Μ.Τ. ώμου',
+        'Ακτινογραφία', 'Υπερηχογράφημα', 'Φυσικοθεραπεία μετά από αρθροπλαστική',
+        '502.00.05<-> - Θεραπευτική έγχυση', 'Άγνωστη πράξη'
+    ]) {
+        const other = actRow(['15/04/2026', label, '15/04/2026']);
+        assert.equal(execution(header, other).executionDate, '', label);
+        assert.equal(execution(header, other).hasSurgery, false);
+        assert.equal(execution(header, surgery, other).executionDate, '2026-04-10', label);
+    }
+});
+
+test('identify the Care action column and exclude imaging even when a report marker is present', () => {
+    const liveHeader = actRow(['Ημερομηνία Καταχώρησης', 'Τρέχουσες Εγγραφές',
+        'Δημιουργήθηκε από', 'Ημερομηνία Εκτέλεσης', ''], { header: true });
+    const scan = actRow(['14/04/2026', 'MRI μετά την επέμβαση', 'TEST', '14/04/2026', ''], {opDoc: '42'});
+    const op = actRow(['14/04/2026', 'Άλλη πράξη', 'TEST', '09/04/2026', ''], {opDoc: '41'});
+    assert.equal(execution(liveHeader, scan).executionDate, '');
+    assert.equal(execution(liveHeader, op, scan).executionDate, '2026-04-09');
+    const reordered = actRow(['Ιατρική πράξη', 'Χρήστης', 'Ημερομηνία εκτέλεσης'], {header: true});
+    assert.equal(execution(reordered, actRow(['Παρακολούθηση', 'ORIF', '14/04/2026'])).executionDate, '');
+    assert.equal(execution(reordered, actRow(['ORIF', 'TEST', '14/04/2026'])).executionDate, '2026-04-14');
+});
+
+test('preset surgery codes qualify on their own, without treating PRP or a partial code as surgery', () => {
+    const instance = load();
+    const catalog = fs.readFileSync(path.join(__dirname, '../src/20-medical-card-data.js'), 'utf8');
+    vm.runInNewContext(catalog, { window: {Asklipios: instance.app}, console: {log() {}} });
+    const codes = instance.surgeryCodes();
+    const dateFor = label => instance.actExecution({ querySelectorAll: () => [
+        header, actRow(['15/04/2026', label, '13/04/2026'])
+    ] }, '2026-04-02', '2026-04-15').executionDate;
+    for (const code of ['379.04.02.06', '381.03.04', '382.00.00.00', '384.00.00.07']) {
+        assert.ok(codes.has(code), code);
+        assert.equal(dateFor(code + '<->'), '2026-04-13');
+    }
+    for (const text of ['502.00.05', '379.04.02', '379.04.02.06.00', '381.03.04 - Αξονική τομογραφία']) {
+        assert.equal(dateFor(text), '', text);
+    }
+});
+
+test('the first cell contains both names and the existing number on screen and paper', () => {
+    const data = {room:'A', bed:'2', name:'TEST <patient>', doctor:'DR & TEST', encounterNr:'123', labs:{}};
+    for (const html of [board.summaryCells(data), board.printablePatientRow(data)]) {
+        assert.match(html, /do-patient-id">123</);
+        assert.match(html, /do-patient-name">TEST &lt;patient&gt;[\s\S]+do-attending[\s\S]+DR &amp; TEST/);
+        assert.equal(html.split('DR &amp; TEST').length, 2);
+        assert.ok(html.indexOf('DR &amp; TEST') < html.indexOf('Εισαγωγή'));
+    }
+    assert.match(source, /\.do-attending\{[^}]*border-top:[^;]*dashed/);
+    assert.doesNotMatch(source, /<div>Θεράπων<\/div>/);
 });
 
 test('report dates cannot replace the execution date and a manual override can be reset', () => {
@@ -271,7 +328,7 @@ test('read-only nursing lookup can succeed when the chart is unavailable', async
     assert.equal(data.executionDate, '');
 });
 
-function labDoc({ id = '12', ward = '57', rows = [], links = [], block = null, tables = [] } = {}) {
+function labDoc({ id = '12', ward = '57', rows = [], links = [], block = null, tables = [], modes = [] } = {}) {
     const attr = value => ({ getAttribute: () => value });
     const graphs = rows.map(([name, series]) => ({
         getAttribute: key => ({ 'data-subname': name, 'data-values': series })[key]
@@ -282,6 +339,7 @@ function labDoc({ id = '12', ward = '57', rows = [], links = [], block = null, t
             if (selector === 'a[href]') return links.map(([textContent, link]) => ({ textContent, ...attr(link) }));
             if (selector.startsWith('input[name="pn"')) return id ? [attr(id)] : [];
             if (selector === 'input[name="ward_nr"]') return [attr(ward)];
+            if (selector === 'input[type="hidden"][name="show_all_lab_exams"]') return modes.map(attr);
             if (selector === '[data-subname][data-values]') return graphs;
             if (selector === 'table') return tables;
             return [];
@@ -331,13 +389,15 @@ test('read a dated table with one or two name columns and skip unrelated numeric
 
 const patient = { encounterNr: '12', room: '101', bed: '2' };
 const infoPath = '/modules/nursing/nursing-station-patient-informational.php';
+const labPath = '/modules/nursing/nursing-station-patient-laboratory.php';
 const allLink = infoPath + '?lang=gr&encounter_nr=&ward_nr=57&pn=12&show_all_lab_exams=1';
 const stayLink = infoPath + '?lang=gr&encounter_nr=&ward_nr=57&pn=12';
 const from = '2026-04-02', day = '2026-04-05';
 
-function recovery(other) {
+function recovery(other, admission = from, runtime = {}, globals = {}) {
     const calls = [];
-    const { readPatientLabs } = load({}, {
+    const { readPatientLabs } = load(runtime, {
+        ...globals,
         fetch: async (url, opts) => {
             calls.push([new URL(url),opts]);
             if (other instanceof Error) throw other;
@@ -345,11 +405,11 @@ function recovery(other) {
         },
         DOMParser: class { parseFromString() { return other; } }
     });
-    const run = (doc, signal = new AbortController().signal) => readPatientLabs(doc, patient, from, day, signal);
+    const run = (doc, signal = new AbortController().signal) => readPatientLabs(doc, patient, admission, day, signal);
     return { calls, run };
 }
 
-test('only an empty chart gets a further read, limited to dates in the current stay', async () => {
+test('empty card with both controls goes directly to the dedicated lab page and scopes both readings', async () => {
     const { calls, run } = recovery(labDoc({ rows: [
         ['HGB', "[['2026-04-06',99],['2026-04-03',10],['2026-04-01',21]]"],
         ['CRP', "[['2026-04-01',9]]"], ['PLT', "[['2026-04-02',123],['2026-04-05',120]]"]
@@ -357,13 +417,17 @@ test('only an empty chart gets a further read, limited to dates in the current s
     const present = await run(labDoc({ rows: [['HGB', "[['2026-04-03',11]]"]] }));
     assert.equal(present.labs.Hgb.latest.value, '11');
     assert.equal(calls.length, 0);
-    const saved = await run(labDoc({ links: [['Νοσηλεία', stayLink], ['Όλες', allLink]] }));
+    const saved = await run(labDoc({ block: {querySelectorAll: () => []},
+        links: [['Νοσηλεία', stayLink], ['Όλες', allLink]] }));
     assert.equal(calls.length, 1);
     const [[url, options]] = calls;
     assert.equal(url.origin, 'https://ward.invalid');
-    assert.equal(url.pathname, infoPath);
-    assert.equal(url.searchParams.get('pn'), '12');
-    assert.equal(url.searchParams.get('show_all_lab_exams'), '1');
+    assert.equal(url.pathname, labPath);
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+        lang: 'gr', pn: '12', rm: '101', bd: '2', d: '1', station: 'ΟΡΘΟΠΑΙΔΙΚΗ',
+        pyear: '2026', pmonth: '04', pday: '05', dept_nr: '81', ward_nr: '57',
+        tb: '99ccff', tt: '330066', bb: 'ffffff'
+    });
     assert.equal(options.method || 'GET', 'GET');
     assert.equal(options.body, undefined);
     assert.equal(options.redirect, 'error');
@@ -374,23 +438,60 @@ test('only an empty chart gets a further read, limited to dates in the current s
     assert.equal(board.labComparisonText(saved.labs.PLTs), '120 ↓');
 });
 
-test('recovery requires matching controls and a known admission to use all results', () => {
-    const view = (link, start) => new URL(board.alternativeLabView(labDoc({
-        links: [['Όλες', link], ['Νοσηλεία', stayLink]]
-    }), patient, start, day).url);
-    for (const [link, start] of [
-        [allLink, ''], [allLink + '&pn=123', from], [allLink + '&mode=save', from],
-        ['https://other.invalid' + allLink, from], [allLink.replace('ward_nr=57', 'ward_nr=58'), from],
-        [allLink.replace('encounter_nr=', 'encounter_nr=123'), from]
+test('never replay chart switch links, including foreign, ambiguous or action URLs', async () => {
+    for (const link of [
+        allLink, allLink + '&pn=123', allLink + '&mode=save',
+        'https://other.invalid' + allLink, allLink.replace('ward_nr=57', 'ward_nr=58'),
+        allLink.replace('encounter_nr=', 'encounter_nr=123')
     ]) {
-        assert.equal(view(link, start).pathname, infoPath);
-        assert.equal(view(link, start).searchParams.has('show_all_lab_exams'), false);
-        assert.equal(view(link, start).searchParams.has('mode'), false);
+        const { run, calls } = recovery(labDoc());
+        await run(labDoc({ links: [['Όλες', link], ['Νοσηλεία', stayLink]] }));
+        const [[url]] = calls;
+        assert.equal(calls.length, 1);
+        assert.equal(url.pathname, labPath);
+        assert.equal(url.origin, 'https://ward.invalid');
+        assert.equal(url.searchParams.get('pn'), patient.encounterNr);
+        assert.equal(url.searchParams.has('show_all_lab_exams'), false);
+        assert.equal(url.searchParams.has('mode'), false);
     }
 });
 
+test('the first chart read also excludes older results, future dates and comparisons across stays', async () => {
+    const { run, calls } = recovery(new Error('no additional call expected'));
+    const result = await run(labDoc({ rows: [
+        ['HGB', "[['2026-04-06',99],['2026-04-02',11],['2026-04-01',13]]"],
+        ['Κ', "[['2026-04-01',9]]"], ['CRP1', "[['2026-04-06',9]]"]
+    ] }));
+    assert.deepEqual(Object.keys(result.labs), ['Hgb']);
+    assert.equal(result.labs.Hgb.previous, null);
+    assert.equal(board.labComparisonText(result.labs.Hgb), '11');
+    assert.equal(calls.length, 0);
+});
+
+test('only old or future values remain blank even if both documents contain a valid series', async () => {
+    const past = labDoc({ rows: [['PLT', "[['2026-04-01',145],['2026-04-06',175]]"]] });
+    const { run, calls } = recovery(past);
+    const data = await run(past);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(Object.keys(data.labs), []);
+    assert.match(data.labNotice, /από την εισαγωγή/);
+});
+
+test('unknown admission requires an explicit stay-only marker, including for the chart', async () => {
+    const rows = [['HCT', "[['2026-04-03',37]]"]];
+    for (const modes of [[], ['1'], ['0','1'], ['unknown']]) {
+        const doc = labDoc({ rows, modes });
+        const { run } = recovery(doc, '');
+        const result = await run(doc);
+        assert.equal(Object.keys(result.labs).length, 0);
+        assert.match(result.labNotice, /διάστημα νοσηλείας/);
+    }
+    const { run } = recovery(labDoc({rows, modes: ['0']}), '');
+    assert.equal((await run(labDoc())).labs.HCT.latest.value, '37');
+});
+
 test('unverified responses and outages cannot reuse another result or hide chart data', async () => {
-    for (const extra of [{ id: '123' }, { id: '' }, { ward: '58' }]) {
+    for (const extra of [{ id: '123' }, { id: '' }, { ward: '58' }, {ward: ''}]) {
         const { run, calls } = recovery(labDoc({ ...extra, rows: [['HGB', "[['2026-04-03',18]]"]] }));
         const absent = await run(null);
         assert.equal(calls.length, 0);
@@ -409,4 +510,89 @@ test('unverified responses and outages cannot reuse another result or hide chart
     cancelled.abort();
     await assert.rejects(() => fail.run(labDoc(), cancelled.signal), { name: 'AbortError' });
     assert.equal(fail.calls.length, 1);
+});
+
+function deferredLab() {
+    const placeholder = { querySelectorAll: () => [], querySelector: () => null };
+    const pending = labDoc({ block: placeholder });
+    const clock = new Map();
+    const frames = [];
+    let notify, disconnected = 0;
+    const host = {
+        createElement(tag) {
+            assert.equal(tag, 'iframe');
+            return { setAttribute(key, value) { this[key] = value; }, remove() { this.removed = true; } };
+        },
+        body: { appendChild(frame) {
+            frames.push(frame);
+            frame.contentDocument = { ...pending, URL: frame.src };
+            frame.onload();
+        } }
+    };
+    const instance = recovery(pending, from, { getNursingFrame: () => ({document: host}) }, {
+        MutationObserver: class {
+            constructor(fn) { notify = fn; }
+            observe() {}
+            disconnect() { disconnected++; }
+        },
+        setTimeout(fn, delay) { clock.set(delay, fn); return delay; },
+        clearTimeout(key) { clock.delete(key); }
+    });
+    const controller = new AbortController();
+    const result = instance.run(labDoc(), controller.signal);
+    return {
+        frames, result, controller, clock,
+        update(extra = {}) {
+            const frame = frames[0];
+            frame.contentDocument = { URL: frame.src, ...labDoc({
+                rows: [['HGB', "[['2026-04-04',12],['2026-04-01',18]]"]], ...extra
+            }), ...extra };
+            notify();
+            clock.get(180)();
+        },
+        checkCleanup() {
+            assert.equal(frames[0].removed, true);
+            assert.equal(disconnected, 1);
+            assert.equal(clock.size, 0);
+        }
+    };
+}
+
+test('a late laboratory table uses the same URL, date window and encounter, then releases the frame', async () => {
+    const session = deferredLab();
+    await new Promise(resolve => setImmediate(resolve));
+    const [frame] = session.frames;
+    assert.equal(frame.src, board.laboratoryUrl(patient, day));
+    assert.equal(frame.sandbox, 'allow-same-origin allow-scripts');
+    session.update();
+    const { labs, labNotice } = await session.result;
+    assert.equal(board.labComparisonText(labs.Hgb), '12');
+    assert.equal(labs.Hgb.previous, null);
+    assert.equal(labNotice, '');
+    session.checkCleanup();
+});
+
+test('reject a changed patient, ward or navigation while waiting for results', async () => {
+    for (const change of [{ id: '33' }, { ward: '58' }, {URL: 'https://ward.invalid/login'}]) {
+        const session = deferredLab();
+        await new Promise(resolve => setImmediate(resolve));
+        session.update(change);
+        const missing = await session.result;
+        assert.equal(Object.keys(missing.labs).length, 0);
+        assert.match(missing.labNotice, /Δεν επιβεβαιώθηκε/);
+        session.checkCleanup();
+    }
+});
+
+test('expiry and cancellation of a pending table release all resources', async () => {
+    const expired = deferredLab();
+    await new Promise(resolve => setImmediate(resolve));
+    expired.clock.get(6000)();
+    assert.equal(Object.keys((await expired.result).labs).length, 0);
+    expired.checkCleanup();
+    const closed = deferredLab();
+    await new Promise(resolve => setImmediate(resolve));
+    closed.controller.abort();
+    await assert.rejects(closed.result, { name: 'AbortError' });
+    closed.checkCleanup();
 });
