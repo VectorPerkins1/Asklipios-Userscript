@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular (DEV)
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.18.0.3
+// @version      0.18.0.4
 // @description  Development build — test environment only
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -14,9 +14,9 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/30-xray-data.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/35-data-registry.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/22-clinical-catalog.js?v=0.16.0-dev.1
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/90-legacy-app.js?v=0.16.3-dev.1
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/90-legacy-app.js?v=0.18.0-dev.4
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/60-odigies.js?v=0.16.0-dev.1
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.3
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.4
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/45-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/46-clinical-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/26-medications-catalog.js?v=0.16.2-dev.1
@@ -35,8 +35,62 @@
 (function () {
     'use strict';
 
-    console.log('Asklipios Modular DEV loader 0.18.0.3 loaded');
-    console.log('Loaded modules:', window.Asklipios?.modules);
+    if (window !== window.top) return;
+    const A = window.Asklipios;
+    const version = '0.18.0.4';
+    const expectedPanel = '0.18.0-dev.4';
+    const expectedOverview = '0.18.0-dev.4';
+    const conflict = 'Φορτώθηκαν δύο βοηθοί Asklipios. Στο Tampermonkey άφησε ενεργό μόνο το Asklipios Modular (DEV) και ανανέωσε τη σελίδα.';
+
+    function warn(panel, key, message) {
+        if (panel.querySelector('[data-dev-warning="' + key + '"]')) return;
+        const banner = panel.ownerDocument.createElement('div');
+        banner.setAttribute('role', 'alert');
+        banner.dataset.devWarning = key;
+        banner.style.cssText = 'background:#fff2cc;color:#542b00;border:1px solid #b9862a;padding:6px;margin-bottom:8px;line-height:1.4';
+        banner.textContent = message;
+        panel.prepend(banner);
+    }
+
+    // Called by this instance's createPanel, after all @require files have run.
+    function onPanel(panel, replaced) {
+        const doc = panel.ownerDocument;
+        const button = panel.querySelector('#lab-daily-overview');
+        const label = 'DEV ' + version;
+        panel.querySelector('#lab-helper-header b').textContent = 'Asklipios ' + label;
+        const installed = A.modules?.dailyOverview?.version;
+        if (installed === expectedOverview && typeof A.dailyOverview?.open === 'function') {
+            button.textContent = 'Ημερήσια Επισκόπηση · ' + label;
+        } else {
+            button.disabled = true;
+            warn(panel, 'overview', 'Ημερήσια Επισκόπηση — ' + (installed || 'δεν φορτώθηκε') +
+                '. Απαιτείται η έκδοση ' + expectedOverview + '. Εγκατάστησε ξανά το Asklipios Modular (DEV).');
+        }
+        if (replaced) warn(panel, 'duplicate', conflict);
+
+        // A second userscript can replace the panel in another sandbox, in either order.
+        const observer = new MutationObserver(() => {
+            if (panel.isConnected) return;
+            const active = doc.getElementById('lab-helper-panel');
+            if (!active) return;
+            observer.disconnect();
+            warn(active, 'duplicate', conflict);
+        });
+        observer.observe(doc.body, { childList: true });
+    }
+
+    if (!A?.runtime) return;
+    A.devBuild = { version, onPanel };
+    if (A.modules?.legacyApp?.version !== expectedPanel) {
+        // An older cached panel lacks the onPanel hook.
+        const timer = setInterval(() => {
+            const panel = A.runtime.getNursingFrame()?.document?.getElementById('lab-helper-panel');
+            if (!panel) return;
+            clearInterval(timer);
+            warn(panel, 'loader', 'Το DEV ' + version + ' φόρτωσε παλιό πάνελ. Εγκατάστησε ξανά το Asklipios Modular (DEV) και ανανέωσε τη σελίδα.');
+        }, 1000);
+    }
+    console.log('Asklipios Modular DEV', version, 'daily overview', A.modules?.dailyOverview?.version);
 })();
 
 

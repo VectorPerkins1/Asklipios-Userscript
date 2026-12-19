@@ -1,6 +1,6 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.3
+ * Version 0.18.0-dev.4
  *
  * All-patient ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.3';
+    const VERSION = '0.18.0-dev.4';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -1464,7 +1464,7 @@
         overlay.id = OVERLAY_ID;
         overlay.innerHTML = `
             <div class="do-header">
-                <div><div class="do-title">Ασκληπιός Helper — Ημερήσια Επισκόπηση</div><div class="do-subtitle">Ημέρα εκτέλεσης πράξης = 0 ΜΤΧ · Εργαστηριακά σε σύγκριση με την προηγούμενη τιμή · ↑ αύξηση · ↓ μείωση · = ίδια τιμή</div></div>
+                <div><div class="do-title">Ασκληπιός Helper — Ημερήσια Επισκόπηση${A.devBuild ? ' · DEV ' + escapeHtml(A.devBuild.version) : ''}</div><div class="do-subtitle">Ημέρα εκτέλεσης πράξης = 0 ΜΤΧ · Εργαστηριακά σε σύγκριση με την προηγούμενη τιμή · ↑ αύξηση · ↓ μείωση · = ίδια τιμή</div></div>
                 <div class="do-header-actions">
                     <span class="do-status" role="status"></span>
                     <button type="button" class="do-primary" id="do-refresh">Ενημέρωση από Care</button>

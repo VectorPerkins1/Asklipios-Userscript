@@ -1,7 +1,7 @@
 /*
  * Asklipios — Legacy Application
  *
- * Version 0.15.3
+ * Version 0.18.0-dev.4
  * Laboratory and Medical Card static data are loaded from:
  * - 10-lab-data.js
  * - 20-medical-card-data.js
@@ -149,7 +149,7 @@
     A.modules = A.modules || {};
     A.modules.legacyApp = {
         loaded: true,
-        version: '0.13.1'
+        version: '0.18.0-dev.4'
     };
 
 
@@ -445,7 +445,8 @@
 
         const doc = nf.document;
 
-        doc.querySelectorAll("#lab-helper-panel").forEach(p => p.remove());
+        const previousPanels = doc.querySelectorAll("#lab-helper-panel");
+        previousPanels.forEach(p => p.remove());
 
         const panel = doc.createElement("div");
         panel.id = "lab-helper-panel";
@@ -545,7 +546,7 @@
             <button type="button" id="lab-medical-instructions" style="width:100%;margin-top:8px;background:#d9eaf7;">Ιατρικές οδηγίες</button>
             <button type="button" id="lab-medications" style="width:100%;margin-top:8px;background:#d9ead3;">Φάρμακα</button>
 
-            <button id="lab-daily-overview" style="width:100%;margin-top:8px;background:#d9eaf7;">
+            <button type="button" id="lab-daily-overview" style="width:100%;margin-top:8px;background:#d9eaf7;">
                 Ημερήσια Επισκόπηση
             </button>
 
@@ -557,6 +558,7 @@
 
 
         doc.body.appendChild(panel);
+        A.devBuild?.onPanel?.(panel, previousPanels.length > 0);
 
         const header = doc.getElementById("lab-helper-header");
         const body = doc.getElementById("lab-helper-body");
