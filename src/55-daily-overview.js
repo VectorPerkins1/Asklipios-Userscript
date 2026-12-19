@@ -1,6 +1,6 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.4
+ * Version 0.18.0-dev.5
  *
  * All-patient ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.4';
+    const VERSION = '0.18.0-dev.5';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -537,7 +537,7 @@
                 encounterNr, room, bed, name, lastSeenAt: seenAt,
                 ...demographics([{ ...plan, source: 'Πλάνο κλινικής' }], boardDay),
                 incident: plan.incident || '', doctor: plan.doctor || '',
-                executionDate: '', labs: {}, fetchedAt: '', warning: ''
+                executionDate: '', labs: {}, labNotice: 'Ανάγνωση αποτελεσμάτων…', fetchedAt: '', warning: ''
             });
             Object.assign(data, surgerySummary(data, boardDay));
         }
@@ -581,6 +581,7 @@
             #${OVERLAY_ID} .do-age{font-weight:700}
             #${OVERLAY_ID} .do-muted{color:#555;font-size:11px}
             #${OVERLAY_ID} .do-postop{display:inline-block;margin-top:5px;padding:3px 6px;border-radius:0;background:#e6f4ea;color:#26743b;font-size:10px;font-weight:700}
+            #${OVERLAY_ID} .do-lab-notice{margin-top:5px;font-size:11px;color:#764700}
             #${OVERLAY_ID} .do-lab-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;font-size:11px;font-variant-numeric:tabular-nums}
             #${OVERLAY_ID} .do-lab-chip{display:grid;grid-template-columns:34px 57px minmax(0,1fr);align-items:baseline;gap:3px;padding:3px 1px;border-bottom:1px solid #d5dee7}
             #${OVERLAY_ID} .do-lab-chip b{color:#193d60}
@@ -810,7 +811,8 @@
                 </details>
             </div>
             <div class="do-cell">${escapeHtml(data.doctor || '—')}</div>
-            <div class="do-cell">${labsHtml(data.labs)}</div>`;
+            <div class="do-cell">${labsHtml(data.labs)}
+                ${data.labNotice ? `<div class="do-lab-notice">${escapeHtml(data.labNotice)}</div>` : ''}</div>`;
     }
 
     function updateSummary(row, data) {
@@ -1162,7 +1164,8 @@
         // Care supplies newest-first [date, value] pairs, usually single quoted.
         // Preserve distinct same-day measurements, including quoted decimal commas.
         const pair = /\[\s*['"]([^'"\]]+)['"]\s*,\s*(?:'([^']*)'|"([^"]*)"|([^\[\]]+?))\s*\]/g;
-        for (const match of String(raw || '').matchAll(pair)) {
+        const text = String(raw || '').replace(/&(?:#0*39|apos);/gi, "'").replace(/&(?:#0*34|quot);/gi, '"');
+        for (const match of text.matchAll(pair)) {
             const date = normalizeDate(match[1]);
             const value = (match[2] ?? match[3] ?? match[4] ?? '').trim();
             if (!date || !value || /^(?:NULL|UNDEFINED|NAN|[-—]+|ΕΚΚΡΕΜΕΙ)$/.test(normalizeText(value))) continue;
@@ -1185,41 +1188,73 @@
         return current > old ? 'up' : current < old ? 'down' : 'same';
     }
 
-    function readUnplottedLabs(scope, byTest) {
-        // Some results (especially inequalities) have no graph. Care's table
-        // places dates in the header, then the test name in the second cell.
-        // Never read the hidden report/identity tooltip as part of the value.
-        for (const table of scope.querySelectorAll('table')) {
-            const [header, ...rows] = table.querySelectorAll('tr');
-            if (!header) continue;
-            const dates = rowCells(header).map(cell => normalizeDate(compactText(cell).split('*')[0]));
-            if (!dates.some(Boolean)) continue;
-            for (const row of rows) {
-                const cells = rowCells(row);
-                if (cells.length !== dates.length || cells.length < 3) continue;
-                const target = targetForLabElement(cells[1]);
-                if (!target) continue;
-                const points = byTest.get(target.key) || [];
-                const unit = String(cells[1].getAttribute('data-mm') || '').trim();
-                for (let i = 2; i < cells.length; i++) {
-                    const date = dates[i];
-                    if (!date || points.some(point => point.date === date)) continue;
-                    const cell = cells[i];
-                    const visible = cell.querySelector('a > font') || (!cell.children.length ? cell : null);
-                    const value = compactText(visible);
-                    if (!/^(?:[<>≤≥]=?\s*)?[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value)) continue;
-                    points.push({ date, value, time: '', unit });
-                }
-                if (points.length) byTest.set(target.key, points);
+    // The exported DOM uses a div. Also support a result table with only a name,
+    // an id on the table itself, or result rows without an accordion wrapper.
+    function laboratoryScope(doc) {
+        return doc.querySelector('#lab_results') || doc.querySelector('[name="lab_results"]');
+    }
+
+    function labCellText(cell) {
+        if (!cell?.children?.length) return compactText(cell);
+        const font = cell.querySelector('a > font');
+        if (font) return compactText(font);
+        const copy = cell.cloneNode(true);
+        // Tooltips include patient details, reference intervals and report dates.
+        copy.querySelectorAll('.classic,.tooltiptext,[role="tooltip"],[hidden],script,style,template')
+            .forEach(el => el.remove());
+        return compactText(copy);
+    }
+
+    function labColumns(row) {
+        const columns = [];
+        for (const cell of rowCells(row)) {
+            const span = Number(cell.getAttribute('colspan') || 1);
+            if (!Number.isInteger(span) || span < 1 || span > 100) return [];
+            columns.push(cell);
+            for (let i = 1; i < span; i++) columns.push(null);
+        }
+        return columns;
+    }
+
+    function readLabTable(table, byTest, inResults) {
+        // Work from the dated header, not a fixed test-name column. A regular
+        // chart table needs an explicit lab heading or lab-specific markup.
+        let dates = [];
+        let first = -1;
+        for (const row of table.querySelectorAll('tr')) {
+            if (row.closest && row.closest('table') !== table) continue;
+            const cells = labColumns(row);
+            if (cells.length < 2) continue;
+            const heading = normalizeText(compactText(cells[0]));
+            const resultHeader = /^ΗΜΕΡΟΜΗΝΙΑ (?:ΕΚΔΟΣΗΣ )?ΑΠΟΤΕΛΕΣΜΑΤ/.test(heading);
+            if (first < 0 || resultHeader) {
+                if (!inResults && !resultHeader) continue;
+                dates = cells.map(cell => normalizeDate(labCellText(cell).split('*')[0]));
+                first = dates.findIndex(Boolean);
+                if (first < 1) first = -1;
+                continue;
             }
+            if (cells.length !== dates.length) continue;
+            const labels = cells.slice(0, first).filter(Boolean);
+            const label = labels.find(cell => cell.getAttribute('data-subname'))
+                || labels.reverse().find(cell => compactText(cell));
+            const target = targetForLabElement(label);
+            if (!target) continue;
+            const points = byTest.get(target.key) || [];
+            const plottedDates = new Set(points.map(point => point.date));
+            const unit = String(label.getAttribute('data-mm') || '').replace(/\s+/g, ' ').trim();
+            for (let i = first; i < cells.length; i++) {
+                const date = dates[i];
+                if (!cells[i] || !date || plottedDates.has(date)) continue;
+                const value = labCellText(cells[i]);
+                if (!/^(?:[<>≤≥]=?\s*)?[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value)) continue;
+                points.push({ date, value, time: '', unit });
+            }
+            if (points.length) byTest.set(target.key, points);
         }
     }
 
-    function extractComparedLabs(doc) {
-        const results = {};
-        const scope = doc.querySelector('#lab_results');
-        if (!scope) return results;
-        const byTest = new Map();
+    function collectLabPoints(scope, byTest, inResults) {
         for (const element of scope.querySelectorAll('[data-subname][data-values]')) {
             const target = targetForLabElement(element);
             if (!target) continue;
@@ -1233,14 +1268,110 @@
             points.push(...unique.map(point => ({ ...point, unit })));
             byTest.set(target.key, points);
         }
-        readUnplottedLabs(scope, byTest);
+        const tables = scope.tagName === 'TABLE' ? [scope] : scope.querySelectorAll('table');
+        for (const table of tables) {
+            // A layout table may contain the entire chart, including a nested lab table.
+            const ownLabels = !inResults && [...table.querySelectorAll('[data-subname]')]
+                .some(el => el.closest('table') === table);
+            readLabTable(table, byTest, inResults || ownLabels);
+        }
+    }
+
+    function extractComparedLabs(doc, from = '', through = '') {
+        const results = {};
+        const byTest = new Map();
+        const scope = laboratoryScope(doc);
+        if (scope) collectLabPoints(scope, byTest, true);
+        // Some responses have an empty accordion placeholder, with the result
+        // table outside it. Here the caller has already verified the encounter.
+        if (!byTest.size && doc.querySelectorAll) collectLabPoints(doc, byTest, false);
         for (const [key, points] of byTest) {
-            const [latest, prior] = points.sort(newestLabFirst);
+            const [latest, prior] = points.filter(p => (!from || p.date >= from) && (!through || p.date <= through))
+                .sort(newestLabFirst);
+            if (!latest) continue;
             const previous = prior && normalizeText(prior.unit) === normalizeText(latest.unit) ? prior : null;
             results[key] = { latest, previous, trend: labTrend(latest, previous), unit: latest.unit };
         }
         return results;
     }
+
+    function alternativeLabView(doc, patient, admission, day) {
+        const path = '/modules/nursing/nursing-station-patient-informational.php';
+        const origin = window.location.origin;
+        const pn = patient.encounterNr;
+        const ward = getWardNumber();
+        const [year, month, date] = day.split('-');
+        let stay;
+        // Only use the two results controls that Care offers for this exact
+        // encounter. Some versions supply an empty secondary encounter_nr.
+        for (const a of doc.querySelectorAll('a[href]')) {
+            const name = normalizeText(compactText(a));
+            if (name !== 'ΟΛΕΣ' && name !== 'ΝΟΣΗΛΕΙΑ') continue;
+            let source;
+            try { source = new URL(a.getAttribute('href'), origin + path); } catch { continue; }
+            if (source.origin !== origin || source.pathname !== path || source.username || source.password) continue;
+            const p = source.searchParams;
+            if (p.get('pn') !== pn || p.get('ward_nr') !== ward || p.getAll('pn').length !== 1
+                || p.getAll('ward_nr').length !== 1 || p.getAll('encounter_nr').some(v => v && v !== pn)) continue;
+            if ([...p.keys()].some(k => !/^(?:lang|encounter_nr|ward_nr|station|pn|pyear|pmonth|pday|dept_nr|show_all_lab_exams)$/.test(k))) continue;
+            const all = name === 'ΟΛΕΣ';
+            if (all && (!admission || p.get('show_all_lab_exams') !== '1')) continue;
+            if (!all && p.get('show_all_lab_exams') === '1') continue;
+            // Do not replay a page-provided URL, session token, or any form action.
+            const url = new URL(path, origin);
+            const params = {
+                lang: 'gr', encounter_nr: p.get('encounter_nr') || '', ward_nr: ward,
+                station: p.get('station') || 'Ορθοπαιδική', pn,
+                pyear: year, pmonth: month, pday: date, dept_nr: p.get('dept_nr') || ''
+            };
+            for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+            if (all) {
+                url.searchParams.set('show_all_lab_exams', '1');
+                return { url: url.href, from: admission };
+            }
+            stay = { url: url.href, from: '' };
+        }
+        if (stay) return stay;
+
+        // A chart with no results controls may use the separate laboratory page.
+        const url = new URL('/modules/nursing/nursing-station-patient-laboratory.php', origin);
+        const params = {
+            lang: 'gr', rm: patient.room || '', bd: patient.bed || '', pn,
+            pyear: year, pmonth: month, pday: date,
+            tb: '99ccff', tt: '330066', bb: 'ffffff', d: '1',
+            station: 'ΟΡΘΟΠΑΙΔΙΚΗ', dept_nr: '81', ward_nr: ward
+        };
+        for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+        return { url: url.href, from: '' };
+    }
+
+    async function readPatientLabs(doc, patient, admission, day, signal) {
+        const unavailable = labNotice => ({ labs: {}, labNotice });
+        if (!doc) return unavailable('Δεν επιβεβαιώθηκε η καρτέλα.');
+        try {
+            const labs = extractComparedLabs(doc);
+            if (Object.keys(labs).length) return { labs, labNotice: '' };
+
+            // One extra GET only for a patient with no readings. Never merge patients,
+            // compare across stays in the all-results view or reuse stale values.
+            const view = alternativeLabView(doc, patient, admission, day);
+            signal.throwIfAborted();
+            const other = await readCare(view.url, signal);
+            signal.throwIfAborted();
+            if (!documentMatches(other, patient.encounterNr)) {
+                return unavailable('Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.');
+            }
+            const recovered = extractComparedLabs(other, view.from, day);
+            if (Object.keys(recovered).length) return { labs: recovered, labNotice: '' };
+            const hasTable = [doc, other].some(page => laboratoryScope(page) || page.querySelector('[data-subname]'));
+            return unavailable(hasTable ? 'Δεν βρέθηκαν αναγνώσιμες τιμές για τη νοσηλεία.'
+                : 'Δεν βρέθηκε πίνακας αποτελεσμάτων.');
+        } catch {
+            signal.throwIfAborted();
+            return unavailable('Αποτυχία ανάγνωσης εργαστηριακών.');
+        }
+    }
+
 
     async function fetchPatientSnapshot(patient, signal, day) {
         const { encounterNr, plan } = patient;
@@ -1271,6 +1402,8 @@
         const act = doc ? actExecution(doc, admissionDate, day) : { executionDate: '', linked: false };
         signal.throwIfAborted();
 
+        const labData = await readPatientLabs(doc, patient, admissionDate, day, signal);
+        signal.throwIfAborted();
         const problems = [];
         if (!doc) problems.push('Χωρίς καρτέλα');
         if (!record?.name && !patient.name) problems.push('Χωρίς επιβεβαιωμένο όνομα');
@@ -1283,7 +1416,7 @@
             incident: details.primary || plan.incident || details.incident || '',
             doctor: plan.doctor || details.doctor || '',
             executionDate: act.executionDate, linked: act.linked,
-            labs: doc ? extractComparedLabs(doc) : {},
+            ...labData,
             fetchedAt: doc || record ? nowIso() : '',
             warning: !doc && !record ? 'Αποτυχία ανάγνωσης Care' : problems.join(' · ')
         };
@@ -1338,7 +1471,7 @@
                 try {
                     snapshot = await fetchPatientSnapshot(patient, signal, boardDay);
                 } catch {
-                    snapshot = { warning: 'Αποτυχία ανάγνωσης Care', fetchedAt: '' };
+                    snapshot = { warning: 'Αποτυχία ανάγνωσης Care', labNotice: 'Δεν φορτώθηκε η καρτέλα.', fetchedAt: '' };
                 }
                 if (signal.aborted || getDocument() !== doc || doc.getElementById(OVERLAY_ID) !== overlay) {
                     controller.abort();
@@ -1348,7 +1481,7 @@
                 Object.assign(data, snapshot);
                 Object.assign(data, surgerySummary(data, boardDay));
                 if (!data.fetchedAt) failed++;
-                else if (data.warning) partial++;
+                else if (data.warning || data.labNotice) partial++;
                 const row = overlay.querySelector(`[data-pn="${patient.encounterNr}"]`);
                 if (row) updateSummary(row, data);
                 status.textContent = `Ανάγνωση Care ${++completed}/${patients.length}…`;
@@ -1392,7 +1525,7 @@
                 <div><b>${patient.age ? `${escapeHtml(patient.age)} ετών` : '—'}</b></div>
                 <div>${stayHtml(patient, true)}</div>
                 <div>${escapeHtml(patient.doctor || '—')}</div>
-                <div class="labs">${labsHtml(patient.labs, true)}</div>
+                <div class="labs">${patient.labNotice ? escapeHtml(patient.labNotice) : labsHtml(patient.labs, true)}</div>
                 <div>${escapeHtml([anticoag?.title, patient.anticoagulationTiming, patient.anticoagulationStoppedDate ? `διακοπή ${formatGreekDate(patient.anticoagulationStoppedDate)}` : ''].filter(Boolean).join(' · ') || '—')}</div>
                 <div>${escapeHtml((patient.comorbidities || []).join(', ') || '—')}</div>
                 <div>${transfusions || '—'}</div>
