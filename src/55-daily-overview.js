@@ -1,6 +1,6 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.5
+ * Version 0.18.0-dev.6
  *
  * All-patient ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.5';
+    const VERSION = '0.18.0-dev.6';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -623,6 +623,8 @@
             #${OVERLAY_ID} .do-surgery input{display:block;width:100%;margin:4px 0}
             #${OVERLAY_ID} .do-surgery button{font-size:11px;padding:4px 6px}
             #${OVERLAY_ID}[aria-busy] .do-surgery{display:none}
+            #${OVERLAY_ID} [data-lab-check]{margin-top:5px;padding:3px 6px;font-size:11px}
+            #${OVERLAY_ID}[aria-busy] [data-lab-check]{display:none}
             #${OVERLAY_ID} button:disabled{opacity:.55;cursor:wait}
             #${OVERLAY_ID} .do-header-actions{flex-wrap:wrap}
             #${OVERLAY_ID} #do-print{background:#cfe2f3}
@@ -812,7 +814,8 @@
             </div>
             <div class="do-cell">${escapeHtml(data.doctor || '—')}</div>
             <div class="do-cell">${labsHtml(data.labs)}
-                ${data.labNotice ? `<div class="do-lab-notice">${escapeHtml(data.labNotice)}</div>` : ''}</div>`;
+                ${data.labNotice ? `<div class="do-lab-notice">${escapeHtml(data.labNotice)}</div>` : ''}
+                ${A.labCheck && !Object.keys(data.labs).length ? '<button type="button" class="do-secondary" data-lab-check>Έλεγχος εργαστηριακών</button>' : ''}</div>`;
     }
 
     function updateSummary(row, data) {
@@ -1346,29 +1349,40 @@
     }
 
     async function readPatientLabs(doc, patient, admission, day, signal) {
-        const unavailable = labNotice => ({ labs: {}, labNotice });
-        if (!doc) return unavailable('Δεν επιβεβαιώθηκε η καρτέλα.');
+        let view, other, phase = 'parse-chart';
+        const unavailable = (labNotice, reason) => {
+            const labs = {};
+            // The optional DEV tool keeps only fixed structural flags in memory.
+            // Nothing is written to clinical data or the overview's patient store.
+            A.labCheck?.remember(labs, reason, doc, view?.url, other);
+            return { labs, labNotice };
+        };
+        if (!doc) return unavailable('Δεν επιβεβαιώθηκε η καρτέλα.', 'unverified-chart');
         try {
             const labs = extractComparedLabs(doc);
             if (Object.keys(labs).length) return { labs, labNotice: '' };
 
             // One extra GET only for a patient with no readings. Never merge patients,
             // compare across stays in the all-results view or reuse stale values.
-            const view = alternativeLabView(doc, patient, admission, day);
+            phase = 'choose-view';
+            view = alternativeLabView(doc, patient, admission, day);
             signal.throwIfAborted();
-            const other = await readCare(view.url, signal);
+            phase = 'fetch-view';
+            const response = await readCare(view.url, signal);
             signal.throwIfAborted();
-            if (!documentMatches(other, patient.encounterNr)) {
-                return unavailable('Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.');
+            if (!documentMatches(response, patient.encounterNr)) {
+                return unavailable('Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.', 'unverified-view');
             }
+            other = response;
+            phase = 'parse-view';
             const recovered = extractComparedLabs(other, view.from, day);
             if (Object.keys(recovered).length) return { labs: recovered, labNotice: '' };
             const hasTable = [doc, other].some(page => laboratoryScope(page) || page.querySelector('[data-subname]'));
             return unavailable(hasTable ? 'Δεν βρέθηκαν αναγνώσιμες τιμές για τη νοσηλεία.'
-                : 'Δεν βρέθηκε πίνακας αποτελεσμάτων.');
+                : 'Δεν βρέθηκε πίνακας αποτελεσμάτων.', hasTable ? 'unreadable' : 'missing-table');
         } catch {
             signal.throwIfAborted();
-            return unavailable('Αποτυχία ανάγνωσης εργαστηριακών.');
+            return unavailable('Αποτυχία ανάγνωσης εργαστηριακών.', phase);
         }
     }
 
@@ -1634,6 +1648,12 @@
 
         overlay.querySelector('#do-close').onclick = () => closeOverview(overlay);
         overlay.querySelector('.do-board-body').addEventListener('click', editSurgeryDate);
+        if (A.labCheck) overlay.querySelector('.do-board-body').addEventListener('click', event => {
+            const button = event.target.closest('[data-lab-check]');
+            if (!button || refreshController) return;
+            const current = getPatientDataFromRow(button.closest('.do-patient-row'));
+            if (current && A.labCheck.start(current.labs, doc)) closeOverview(overlay);
+        });
         overlay.querySelector('#do-refresh').onclick = refreshFromCare;
         overlay.querySelector('#do-print').onclick = printOverview;
         overlay.querySelector('.do-notes textarea').oninput = event => {
@@ -1646,6 +1666,15 @@
 
     A.dailyOverview = {
         open,
+        // Run the same reader on a manually opened view without exposing results.
+        labLayoutFlags(root) {
+            const flags = [];
+            const elements = [...root.querySelectorAll('[data-subname][data-values]')];
+            if (elements.some(el => targetForLabElement(el))) flags.push('known-label');
+            if (elements.some(el => parseLabSeries(el.getAttribute('data-values')).length)) flags.push('valid-series');
+            if (Object.keys(extractComparedLabs(root)).length) flags.push('parsed');
+            return flags;
+        },
         refreshFromCare,
         print: printOverview,
         recordSurgeryDate,

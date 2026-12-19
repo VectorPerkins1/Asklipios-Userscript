@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular (DEV)
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.18.0.5
+// @version      0.18.0.6
 // @description  Development build — test environment only
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -16,7 +16,8 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/22-clinical-catalog.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/90-legacy-app.js?v=0.18.0-dev.4
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/60-odigies.js?v=0.16.0-dev.1
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.5
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.6
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/56-lab-check.js?v=0.18.0-dev.6
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/45-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/46-clinical-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/26-medications-catalog.js?v=0.16.2-dev.1
@@ -37,9 +38,9 @@
 
     if (window !== window.top) return;
     const A = window.Asklipios;
-    const version = '0.18.0.5';
+    const version = '0.18.0.6';
     const expectedPanel = '0.18.0-dev.4';
-    const expectedOverview = '0.18.0-dev.5';
+    const expectedOverview = '0.18.0-dev.6';
     const conflict = 'Φορτώθηκαν δύο βοηθοί Asklipios. Στο Tampermonkey άφησε ενεργό μόνο το Asklipios Modular (DEV) και ανανέωσε τη σελίδα.';
 
     function warn(panel, key, message) {
