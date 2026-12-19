@@ -13,6 +13,7 @@
     const failed = new WeakMap();
     const routes = new Map([
         ['/modules/nursing/nursing-station.php', 'ward'],
+        ['/modules/nursing/nursing-station-exams-all.php', 'ward-exams'],
         ['/modules/nursing/nursing-station-patient-informational.php', 'card'],
         ['/modules/nursing/nursing-station-patient-laboratory.php', 'laboratory'],
         ['/modules/pdfmaker/cs/report_lab_results.php', 'results-print'],
@@ -41,7 +42,9 @@
         'parse-chart', 'choose-view', 'fetch-view', 'parse-view', 'unverified-chart',
         'unverified-view', 'unreadable', 'missing-table', 'no-trace',
         'render-view', 'unknown-stay', 'outside-stay', 'empty-frame',
-        'frame-timeout', 'frame-load-error', 'frame-read-error'
+        'frame-timeout', 'frame-load-error', 'frame-read-error',
+        'ward-unverified', 'ward-am-column', 'ward-birth-column',
+        'ward-unbound', 'ward-conflict', 'ward-bound', 'ward-series'
     ]);
     const clean = list => [...new Set((Array.isArray(list) ? list : []).filter(s => vocabulary.has(s)))];
     function route(raw) {
@@ -312,7 +315,7 @@
     }
 
     A.labCheck = { remember, rememberFrame, start };
-    A.modules.labCheck = { loaded:true, version:'0.18.0-dev.8' };
+    A.modules.labCheck = { loaded:true, version:'0.18.0-dev.9' };
     window.addEventListener('focus', () => sync());
     window.addEventListener('pageshow', () => sync());
     sync();

@@ -200,16 +200,20 @@ test('preset surgery codes qualify on their own, without treating PRP or a parti
     }
 });
 
-test('the first cell contains both names and the existing number on screen and paper', () => {
-    const data = {room:'A', bed:'2', name:'TEST <patient>', doctor:'DR & TEST', encounterNr:'123', labs:{}};
+test('age follows the name above the dashed line in both seven-column layouts', () => {
+    const data = {room:'A', bed:'2', name:'TEST <patient>', age:'72', doctor:'DR & TEST', encounterNr:'123', labs:{}};
     for (const html of [board.summaryCells(data), board.printablePatientRow(data)]) {
         assert.match(html, /do-patient-id">123</);
-        assert.match(html, /do-patient-name">TEST &lt;patient&gt;[\s\S]+do-attending[\s\S]+DR &amp; TEST/);
+        assert.match(html, /do-patient-name">TEST &lt;patient&gt; <span class="do-age"[^>]*>\(72 ετών\)<\/span><\/div>[\s\S]+do-attending[\s\S]+DR &amp; TEST/);
+        assert.equal(html.split('72 ετών').length, 2);
         assert.equal(html.split('DR &amp; TEST').length, 2);
         assert.ok(html.indexOf('DR &amp; TEST') < html.indexOf('Εισαγωγή'));
     }
     assert.match(source, /\.do-attending\{[^}]*border-top:[^;]*dashed/);
-    assert.doesNotMatch(source, /<div>Θεράπων<\/div>/);
+    assert.doesNotMatch(source, /<div>(Θεράπων|Ηλικία)<\/div>/);
+    assert.doesNotMatch(board.summaryCells({...data,age:''}), /do-age/);
+    assert.match(board.printablePatientRow({...data,age:'0'}), /\(0 ετών\)/);
+    assert.match(board.summaryCells({...data,age:'1'}), /\(1 έτους\)/);
 });
 
 test('report dates cannot replace the execution date and a manual override can be reset', () => {
@@ -563,7 +567,7 @@ test('a late laboratory table uses the same URL, date window and encounter, then
     assert.match(frame.style, /display:block/);
     assert.equal(frame.loading, 'eager');
     assert.equal(frame.inert, '');
-    assert.equal(session.clock.has(12000), false);
+    assert.equal(session.clock.has(12000), true);
     // Neither the old wrapper nor a DOM observer needs to survive the replacement.
     session.clock.get(350)();
     session.update();
@@ -589,7 +593,7 @@ test('reject a changed patient, ward or navigation while waiting for results', a
 test('expiry and cancellation of a pending table release all resources', async () => {
     const expired = deferredLab();
     await new Promise(resolve => setImmediate(resolve));
-    expired.clock.get(8000)();
+    expired.clock.get(12000)();
     const empty = await expired.result;
     assert.equal(Object.keys(empty.labs).length, 0);
     assert.match(empty.labNotice, /παρέμεινε κενός/);
@@ -606,9 +610,9 @@ test('slow page and delayed table have independent deadlines and a final read', 
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual([...slow.clock.keys()], [12000]);
     slow.frames[0].onload();
-    assert.ok(slow.clock.has(8000));
-    assert.ok(!slow.clock.has(12000));
-    slow.update({}, 8000);
+    assert.ok(slow.clock.has(12000));
+    assert.equal(slow.clock.size, 2);
+    slow.update({}, 12000);
     assert.equal((await slow.result).labs.Hgb.latest.value, '12');
     slow.checkCleanup();
     const timeout = deferredLab(false);
@@ -622,14 +626,14 @@ test('slow page and delayed table have independent deadlines and a final read', 
 test('the last verified live document distinguishes history, an unreadable table and a failed page', async () => {
     const old = deferredLab();
     await new Promise(resolve => setImmediate(resolve));
-    old.update({rows: [['HGB', "[['2026-04-01',22]]"]]}, 8000);
+    old.update({rows: [['HGB', "[['2026-04-01',22]]"]]}, 12000);
     const value = await old.result;
     assert.equal(Object.keys(value.labs).length, 0);
     assert.match(value.labNotice, /από την εισαγωγή/);
     old.checkCleanup();
     const unknown = deferredLab();
     await new Promise(resolve => setImmediate(resolve));
-    unknown.update({rows: [], block: {querySelector: () => ({}), querySelectorAll: () => []}}, 8000);
+    unknown.update({rows: [], block: {querySelector: () => ({}), querySelectorAll: () => []}}, 12000);
     assert.match((await unknown.result).labNotice, /αναγνώσιμες/);
     unknown.checkCleanup();
     const error = deferredLab(false);
@@ -687,7 +691,7 @@ test('a pending chart can be queued without a live document or a second patient 
     assert.equal(calls.length, 1);
     assert.equal(queue.length, 1);
     assert.equal(queue[0].labs, data.labs);
-    assert.deepEqual(Object.keys(queue[0]).sort(), ['day','encounterNr','from','labs','url']);
+    assert.deepEqual(Object.keys(queue[0]).sort(), ['day','encounterNr','from','labs','retry','url']);
     const url = new URL(calls[0]);
     assert.equal(url.pathname, labPath);
     assert.equal(url.searchParams.get('pn'), '12');

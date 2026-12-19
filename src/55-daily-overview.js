@@ -1,6 +1,6 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.8
+ * Version 0.18.0-dev.9
  *
  * All-patient ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.8';
+    const VERSION = '0.18.0-dev.9';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -569,8 +569,8 @@
             #${OVERLAY_ID} .do-status{font-size:12px;color:#5b6b7b;min-width:190px;text-align:right}
             #${OVERLAY_ID} .do-shell{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) 205px}
             #${OVERLAY_ID} .do-main{overflow:auto;min-width:0;padding:0 8px 8px 0}
-            #${OVERLAY_ID} .do-board{min-width:1580px;background:#fff;border:1px solid #aaa}
-            #${OVERLAY_ID} .do-board-head,#${OVERLAY_ID} .do-patient-row{display:grid;grid-template-columns:180px 66px 208px 340px 184px 170px 170px minmax(260px,1fr)}
+            #${OVERLAY_ID} .do-board{min-width:1514px;background:#fff;border:1px solid #aaa}
+            #${OVERLAY_ID} .do-board-head,#${OVERLAY_ID} .do-patient-row{display:grid;grid-template-columns:180px 208px 340px 184px 170px 170px minmax(260px,1fr)}
             #${OVERLAY_ID} .do-board-head{position:sticky;top:0;z-index:10;background:#d9eaf7;color:#111;border-bottom:1px solid #888;font-size:11px;font-weight:700}
             #${OVERLAY_ID} .do-board-head>div{padding:9px 8px;border-right:1px solid #d9e2eb}
             #${OVERLAY_ID} .do-patient-row{border-bottom:1px solid #bbb;align-items:stretch;background:#fff}
@@ -585,7 +585,7 @@
             #${OVERLAY_ID} .do-patient-name{font-size:13px;font-weight:700;color:#154f92}
             #${OVERLAY_ID} .do-attending{display:flex;flex-direction:column;justify-content:center;gap:3px;padding-top:6px;border-top:1px dashed #8395a5;font-size:11.5px;color:#213951}
             #${OVERLAY_ID} .do-attending-label{font-size:10px;color:#556779}
-            #${OVERLAY_ID} .do-age{font-weight:700}
+            #${OVERLAY_ID} .do-age{white-space:nowrap;font-size:11.5px;font-weight:600}
             #${OVERLAY_ID} .do-muted{color:#555;font-size:11px}
             #${OVERLAY_ID} .do-postop{display:inline-block;margin-top:5px;padding:3px 6px;border-radius:0;background:#e6f4ea;color:#26743b;font-size:10px;font-weight:700}
             #${OVERLAY_ID} .do-lab-notice{margin-top:5px;font-size:11px;color:#764700}
@@ -801,10 +801,12 @@
     }
 
     function identityHtml(data) {
+        const years = ageYearsFromText(data.age);
+        const age = years ? ` <span class="do-age" title="${escapeHtml(data.ageSource)}">(${years} ${years === '1' ? 'έτους' : 'ετών'})</span>` : '';
         return `<div class="do-identity-top">
                 <div class="do-location"><span class="do-bed">${escapeHtml(data.room)}/${escapeHtml(data.bed)}</span>
                     <span class="do-patient-id">${escapeHtml(data.encounterNr)}</span></div>
-                <div class="do-patient-name">${escapeHtml(data.name || '—')}</div>
+                <div class="do-patient-name">${escapeHtml(data.name || '—')}${age}</div>
             </div>
             <div class="do-attending"><span class="do-attending-label">Θεράπων</span>
                 <span>${escapeHtml(data.doctor || '—')}</span></div>`;
@@ -813,9 +815,6 @@
     function summaryCells(data) {
         return `
             <div class="do-cell do-identity">${identityHtml(data)}</div>
-            <div class="do-cell">
-                <div class="do-age" title="${escapeHtml(data.ageSource)}">${data.age ? `${escapeHtml(data.age)} ετών` : '—'}</div>
-            </div>
             <div class="do-cell">
                 ${stayHtml(data)}
                 <details class="do-surgery">
@@ -1028,10 +1027,10 @@
         return url.href;
     }
 
-    async function readCare(url, signal, jsonBody) {
+    async function readCare(url, signal, jsonBody, timeout = 12000) {
         const response = await fetch(url, {
             mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-            signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
             ...(jsonBody ? {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(jsonBody)
@@ -1286,13 +1285,12 @@
         return columns;
     }
 
-    function readLabTable(table, byTest, inResults) {
+    function readLabRows(rows, byTest, inResults) {
         // Work from the dated header, not a fixed test-name column. A regular
         // chart table needs an explicit lab heading or lab-specific markup.
         let dates = [];
         let first = -1;
-        for (const row of table.querySelectorAll('tr')) {
-            if (row.closest && row.closest('table') !== table) continue;
+        for (const row of rows) {
             const cells = labColumns(row);
             if (cells.length < 2) continue;
             const heading = normalizeText(compactText(cells[0]));
@@ -1324,8 +1322,8 @@
         }
     }
 
-    function collectLabPoints(scope, byTest, inResults) {
-        for (const element of scope.querySelectorAll('[data-subname][data-values]')) {
+    function collectLabSeries(elements, byTest) {
+        for (const element of elements) {
             const target = targetForLabElement(element);
             if (!target) continue;
             const unit = String(element.getAttribute('data-mm') || '').replace(/\s+/g, ' ').trim();
@@ -1338,23 +1336,32 @@
             points.push(...unique.map(point => ({ ...point, unit })));
             byTest.set(target.key, points);
         }
+    }
+
+    function collectLabPoints(scope, byTest, inResults) {
+        collectLabSeries(scope.querySelectorAll('[data-subname][data-values]'), byTest);
         const tables = scope.tagName === 'TABLE' ? [scope] : scope.querySelectorAll('table');
         for (const table of tables) {
             // A layout table may contain the entire chart, including a nested lab table.
             const ownLabels = !inResults && [...table.querySelectorAll('[data-subname]')]
                 .some(el => el.closest('table') === table);
-            readLabTable(table, byTest, inResults || ownLabels);
+            const rows = [...table.querySelectorAll('tr')].filter(row => !row.closest || row.closest('table') === table);
+            readLabRows(rows, byTest, inResults || ownLabels);
         }
     }
 
     function extractComparedLabs(doc, from = '', through = '') {
-        const results = {};
         const byTest = new Map();
         const scope = laboratoryScope(doc);
         if (scope) collectLabPoints(scope, byTest, true);
         // Some responses have an empty accordion placeholder, with the result
         // table outside it. Here the caller has already verified the encounter.
         if (!byTest.size && doc.querySelectorAll) collectLabPoints(doc, byTest, false);
+        return compareLabPoints(byTest, from, through);
+    }
+
+    function compareLabPoints(byTest, from, through) {
+        const results = {};
         for (const [key, points] of byTest) {
             const [latest, prior] = points.filter(p => (!from || p.date >= from) && (!through || p.date <= through))
                 .sort(newestLabFirst);
@@ -1419,15 +1426,15 @@
         return ['missing-table', 'Δεν βρέθηκε πίνακας εργαστηριακών.'];
     }
 
-    // Care can replace the whole lab container or fill it after window.load.
-    // Sample the current document on a fixed cadence, including at the deadline.
-    // Unrelated DOM mutations cannot postpone a sample. No form or click actions.
-    function renderedStayLabs({ url, encounterNr, from, day, labs }, signal) {
+    // Care can replace a table after window.load. Read the current document at
+    // a fixed cadence and once more at expiry. Only the two fixed Care views
+    // below may be loaded. No clicks, form submissions or page-provided URLs.
+    function sampleLabFrame(url, signal, waitMs, sample) {
         signal.throwIfAborted();
         const host = getDocument();
         return new Promise(resolve => {
             let frame, deadline, poll, finished = false, loaded = false;
-            const cancel = () => finish({ labs, labNotice: 'Η ανάγνωση διακόπηκε.' });
+            const cancel = () => finish({error:'cancelled'});
             function finish(result) {
                 if (finished) return;
                 finished = true;
@@ -1440,39 +1447,23 @@
                 }
                 resolve(result);
             }
-            function fail(reason, labNotice, live) {
-                if (finished) return;
-                A.labCheck?.rememberFrame?.(labs, reason, url, live);
-                finish({ labs, labNotice });
-            }
             function read(final = false) {
                 if (finished) return;
                 if (signal.aborted) return cancel();
                 try {
                     const live = frame.contentDocument;
                     if (!loaded && (!live || live.URL === 'about:blank' || live.readyState === 'loading')) {
-                        return fail('frame-timeout', 'Έληξε η αναμονή για τη σελίδα εργαστηριακών.');
+                        return finish({error:'frame-timeout'});
                     }
-                    if (getDocument() !== host || live?.URL !== url || !laboratoryMatches(live, encounterNr)) {
-                        return fail('unverified-view', 'Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.');
-                    }
-                    if (final || !pendingLabTable(live)) {
-                        const scoped = stayLabs(live, from, day);
-                        if (scoped && Object.keys(scoped).length) return finish({ labs: scoped, labNotice: '' });
-                        if (final) {
-                            const [reason, message] = emptyLabResult(live, scoped);
-                            return fail(reason, message, live);
-                        }
-                    }
+                    if (getDocument() !== host || live?.URL !== url) return finish({error:'unverified-view'});
+                    const result = sample(live, final);
+                    if (result) return finish(result);
+                    if (final) return finish({error:'empty-frame'});
                     poll = setTimeout(read, 350);
-                } catch {
-                    fail('frame-read-error', 'Σφάλμα ανάγνωσης του πίνακα εργαστηριακών.');
-                }
+                } catch { finish({error:'frame-read-error'}); }
             }
             try {
                 frame = host.createElement('iframe');
-                // Give Care a real layout behind the overlay. A display:none frame
-                // can leave visibility-dependent loaders waiting indefinitely.
                 frame.setAttribute('style', 'display:block;position:fixed;top:0;left:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0');
                 frame.setAttribute('inert', '');
                 frame.setAttribute('tabindex', '-1');
@@ -1482,24 +1473,98 @@
                 frame.setAttribute('title', 'Ανάγνωση εργαστηριακών');
                 frame.onload = () => {
                     if (finished) return;
-                    if (loaded) return fail('unverified-view', 'Άλλαξε η σελίδα εργαστηριακών.');
+                    if (loaded) return finish({error:'unverified-view'});
                     loaded = true;
                     clearTimeout(deadline);
-                    deadline = setTimeout(() => read(true), 8000);
+                    deadline = setTimeout(() => read(true), waitMs);
                     read();
                 };
-                frame.onerror = () => fail('frame-load-error', 'Δεν άνοιξε η σελίδα εργαστηριακών.');
+                frame.onerror = () => finish({error:'frame-load-error'});
                 signal.addEventListener('abort', cancel, { once: true });
-                deadline = setTimeout(() => read(true), 12000);
+                deadline = setTimeout(() => read(true), Math.max(12000, waitMs));
                 frame.src = url;
                 host.body.appendChild(frame);
-            } catch {
-                fail('frame-load-error', 'Δεν άνοιξε η σελίδα εργαστηριακών.');
-            }
+            } catch { finish({error:'frame-load-error'}); }
         });
     }
 
-    async function readPatientLabs(doc, patient, admission, day, signal, queue, stayOnly = false) {
+    async function renderedStayLabs({ url, encounterNr, from, day, labs, retry }, signal) {
+        const result = await sampleLabFrame(url, signal, retry ? 25000 : 12000, (live, final) => {
+            if (!laboratoryMatches(live, encounterNr)) return {error:'unverified-view'};
+            if (!final && pendingLabTable(live)) return null;
+            const scoped = stayLabs(live, from, day);
+            if (scoped && Object.keys(scoped).length) return { labs: scoped, labNotice: '' };
+            if (!final) return null;
+            const [reason, labNotice] = emptyLabResult(live, scoped);
+            A.labCheck?.rememberFrame?.(labs, reason, url, live);
+            return { labs, labNotice };
+        });
+        signal.throwIfAborted();
+        if (!result.error) return result;
+        const messages = {
+            'frame-timeout': 'Έληξε η αναμονή για τη σελίδα εργαστηριακών.',
+            'unverified-view': 'Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.',
+            'frame-load-error': 'Δεν άνοιξε η σελίδα εργαστηριακών.'
+        };
+        A.labCheck?.rememberFrame?.(labs, result.error, url);
+        return { labs, labNotice: messages[result.error] || 'Σφάλμα ανάγνωσης του πίνακα εργαστηριακών.' };
+    }
+
+    function wardLabIndex(doc, ward) {
+        return A.wardLabs.inspect(doc, ward, normalizeDate, (rows, points) => {
+            for (const row of rows) {
+                const series = [...row.querySelectorAll('[data-subname][data-values]')]
+                    .filter(el => el.closest('tr') === row);
+                collectLabSeries(series, points);
+            }
+            readLabRows(rows.filter(row => !row.querySelector('table')), points, true);
+        });
+    }
+
+    // One ward read per full refresh. Keep the index for this refresh only.
+    // The chart is still read for identifiers, admission, dates, and procedures.
+    async function loadWardLabs(ward, day, signal, encounters = []) {
+        const empty = reason => ({groups:new Map(), flags:new Set([reason])});
+        if (!A.wardLabs) return empty('ward-unavailable');
+        try {
+            const url = A.wardLabs.url(ward, day);
+            const doc = await readCare(url, signal, null, 25000);
+            signal.throwIfAborted();
+            const index = wardLabIndex(doc, ward);
+            if (index.flags.has('ward-unverified') || index.groups.size) return index;
+            // A plain GET can return just the patient headings. Render this one
+            // page once and allow the rows to settle before splitting the tables.
+            let previous = -1, stable = 0;
+            const live = await sampleLabFrame(url, signal, 25000, (view, final) => {
+                if (!A.wardLabs.verified(view, ward)) return {error:'ward-unverified'};
+                const count = [...view.querySelectorAll('[data-subname][data-values]')]
+                    .filter(el => !/^\s*(?:\[\s*\])?\s*$/.test(el.getAttribute('data-values'))).length;
+                stable = count === previous ? stable + 1 : 0;
+                previous = count;
+                // A short gap between AJAX batches does not mean the last
+                // patient has loaded. Keep a longer grace period for partial data.
+                if (!final && stable !== 2 && stable !== 8 && (count || stable % 5 !== 0)) return null;
+                const current = wardLabIndex(view, ward);
+                if (!final && (!current.groups.size ||
+                    (stable < 8 && encounters.some(id => !current.groups.has(id))))) return null;
+                current.flags.add('ward-rendered');
+                return current;
+            });
+            signal.throwIfAborted();
+            return live.error ? empty('ward-unavailable') : live;
+        } catch {
+            return empty('ward-unavailable');
+        }
+    }
+
+    function matchWardLabs(index, encounterNr, sources) {
+        const entry = index?.groups.get(encounterNr);
+        if (!entry || !entry.birth) return entry;
+        if (sources.some(item => item?.birth && item.birth !== entry.birth)) return null;
+        return entry;
+    }
+
+    async function readPatientLabs(doc, patient, admission, day, signal, queue, stayOnly = false, wardEntry) {
         let url, other, phase = 'parse-chart';
         const unavailable = (labNotice, reason) => {
             const labs = {};
@@ -1512,12 +1577,26 @@
         }
         try {
             const from = normalizeDate(admission);
-            const labs = stayLabs(doc, from, day);
-            if (labs && Object.keys(labs).length) return { labs, labNotice: '' };
+            const labs = stayLabs(doc, from, day) || {};
+            if (from && wardEntry?.id === patient.encounterNr) {
+                const shared = compareLabPoints(wardEntry.points, from, day);
+                for (const [key, entry] of Object.entries(shared)) {
+                    // Keep the entire pair from one source. Do not construct a
+                    // trend from a reading in each of two different reports.
+                    const existing = labs[key];
+                    const order = existing && newestLabFirst(entry.latest, existing.latest);
+                    if (!existing || order < 0 || (order === 0 && !existing.previous && entry.previous &&
+                        entry.latest.value === existing.latest.value && entry.unit === existing.unit)) {
+                        labs[key] = entry;
+                        wardEntry.used = true;
+                    }
+                }
+            }
+            if (Object.keys(labs).length) return { labs, labNotice: '' };
 
             phase = 'fetch-view';
             url = laboratoryUrl(patient, day, stayOnly);
-            const response = await readCare(url, signal);
+            const response = await readCare(url, signal, null, stayOnly ? 25000 : 12000);
             signal.throwIfAborted();
             if (!laboratoryMatches(response, patient.encounterNr)) {
                 return unavailable('Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.', 'unverified-view');
@@ -1529,7 +1608,7 @@
             if (pendingLabTable(other)) {
                 phase = 'render-view';
                 const pending = unavailable('Σε αναμονή για τον πίνακα εργαστηριακών…', phase);
-                const task = { url, encounterNr: patient.encounterNr, from, day, labs: pending.labs };
+                const task = { url, encounterNr: patient.encounterNr, from, day, labs: pending.labs, retry: stayOnly };
                 // Queue only the verified route and date bounds, never a document.
                 if (queue) {
                     queue.push(task);
@@ -1547,7 +1626,7 @@
         }
     }
 
-    async function fetchPatientSnapshot(patient, signal, day, queue) {
+    async function fetchPatientSnapshot(patient, signal, day, queue, sharedRead) {
         const { encounterNr, plan } = patient;
         const [info, nursing] = await Promise.allSettled([
             readCare(patientInfoUrl(patient), signal),
@@ -1572,11 +1651,19 @@
                 demographicsData = demographics(sources, day);
             }
         }
+        const wardIndex = await sharedRead;
+        signal.throwIfAborted();
+        const wardEntry = doc && (!nursing.value || record) && matchWardLabs(wardIndex, encounterNr, sources);
+        if (wardEntry?.birth && !demographicsData.age) {
+            demographicsData = demographics([...sources, {
+                birth:wardEntry.birth, source:'Εργαστηριακά κλινικής'
+            }], day);
+        }
         const { age, admissionDate } = demographicsData;
         const act = doc ? actExecution(doc, admissionDate, day) : { executionDate: '', linked: false };
         signal.throwIfAborted();
 
-        const labData = await readPatientLabs(doc, patient, admissionDate, day, signal, queue);
+        const labData = await readPatientLabs(doc, patient, admissionDate, day, signal, queue, false, wardEntry);
         signal.throwIfAborted();
         const problems = [];
         if (!doc) problems.push('Χωρίς καρτέλα');
@@ -1643,6 +1730,17 @@
         return patients.filter(p => !hasLabs(state.patients[p.encounterNr]));
     }
 
+    function wardReadSummary(index, total) {
+        if (!index) return '';
+        const count = [...index.groups.values()].filter(item => item.used).length;
+        if (count) return `Από συγκεντρωτικό ${count}/${total}`;
+        if (index.flags.has('ward-unavailable')) return 'Δεν άνοιξε το συγκεντρωτικό.';
+        if (index.flags.has('ward-unverified')) return 'Δεν επιβεβαιώθηκε η κλινική.';
+        if (!index.hasRows) return 'Κενό συγκεντρωτικό.';
+        if (!index.groups.size) return 'Δεν αντιστοιχίστηκαν οι πίνακες με ΑΜ.';
+        return 'Από συγκεντρωτικό 0/' + total;
+    }
+
     async function refreshFromCare(mode) {
         const doc = getDocument();
         const overlay = doc?.getElementById(OVERLAY_ID);
@@ -1699,6 +1797,9 @@
             let completed = 0;
             const label = retry ? 'Επανάληψη εργαστηριακών' : 'Ανάγνωση Care';
             status.textContent = `${label} 0/${patients.length}…`;
+            const wardStatus = overlay.querySelector('[data-ward-status]');
+            if (!retry) wardStatus.textContent = 'Ανάγνωση συγκεντρωτικού…';
+            const sharedRead = retry ? null : loadWardLabs(ward, day, signal, roster);
             await runWithConcurrency(patients, 2, async patient => {
                 if (!active()) return;
                 const key = patient.encounterNr;
@@ -1709,7 +1810,7 @@
                         const admission = state.patients[key].admissionDate;
                         snapshot = await readPatientLabs(chart, patient, admission, day, signal, queue, true);
                     } else {
-                        snapshot = await fetchPatientSnapshot(patient, signal, day, queue);
+                        snapshot = await fetchPatientSnapshot(patient, signal, day, queue, sharedRead);
                     }
                 } catch {
                     snapshot = { labs: {}, labNotice: 'Δεν φορτώθηκε η καρτέλα.' };
@@ -1719,7 +1820,12 @@
                 show(key, snapshot);
                 status.textContent = `${label} ${++completed}/${patients.length}…`;
             });
+            const index = await sharedRead;
             if (!active()) return;
+            if (index) {
+                wardStatus.textContent = wardReadSummary(index, patients.length);
+                index.groups.clear();
+            }
             let resolved = 0;
             if (queue.length) status.textContent = `Ανάγνωση πινάκων 0/${queue.length}…`;
             await readQueuedLabs(queue, signal, (task, result) => {
@@ -1772,7 +1878,6 @@
         return `
             <section class="patient-row">
                 <div class="patient">${identityHtml(patient)}</div>
-                <div><b>${patient.age ? `${escapeHtml(patient.age)} ετών` : '—'}</b></div>
                 <div>${stayHtml(patient, true)}</div>
                 <div class="labs">${patient.labNotice ? escapeHtml(patient.labNotice) : labsHtml(patient.labs, true)}</div>
                 <div>${escapeHtml([anticoag?.title, patient.anticoagulationTiming, patient.anticoagulationStoppedDate ? `διακοπή ${formatGreekDate(patient.anticoagulationStoppedDate)}` : ''].filter(Boolean).join(' · ') || '—')}</div>
@@ -1801,7 +1906,7 @@
                 h1{font-size:12pt;margin:0 0 1mm}
                 .notes{width:42%;white-space:pre-wrap;font-size:6.3pt}
                 .board{border:.25mm solid #777}
-                .head,.patient-row{display:grid;grid-template-columns:27mm 10mm 30mm 41mm 22mm 21mm 17mm minmax(30mm,1fr)}
+                .head,.patient-row{display:grid;grid-template-columns:27mm 30mm 41mm 22mm 21mm 17mm minmax(30mm,1fr)}
                 .head{font-weight:bold;background:#eaf1f8;color:#163f70}
                 .head>div,.patient-row>div{border-right:.2mm solid #aaa;padding:1.2mm;overflow-wrap:anywhere}
                 .head>div:last-child,.patient-row>div:last-child{border-right:0}
@@ -1814,6 +1919,7 @@
                 .do-bed{font-size:7pt;font-weight:bold;color:#0d4f99}
                 .do-patient-id{font-size:5.4pt;color:#444}
                 .do-patient-name{font-size:6.5pt;font-weight:bold}
+                .do-age{white-space:nowrap;font-size:5.8pt}
                 .do-attending{border-top:.22mm dashed #888;padding-top:.8mm;font-size:5.7pt}
                 .do-attending-label{font-size:5.2pt;color:#444}
                 .do-print-labs{font-variant-numeric:tabular-nums;line-height:1.2}
@@ -1827,7 +1933,7 @@
             </style></head><body>
             <header><div><h1>Ασκληπιός — Ημερήσια Επισκόπηση</h1><div>${formatGreekDate(boardDay)} · Θάλαμος ${escapeHtml(getWardNumber())} · ${patients.length} ασθενείς</div></div><div class="notes"><b>Σημειώσεις ημέρας</b><br>${escapeHtml(state.dailyNotes[boardDay] || '—')}</div></header>
             <main class="board">
-                <div class="head"><div>Ασθενής / Θεράπων</div><div>Ηλικία</div><div>Περιστατικό / Εισαγωγή</div><div>Εργαστηριακά</div><div>Αντιπηκτική</div><div>Συννοσηρότητες</div><div>Μεταγγίσεις</div><div>Εκκρεμότητες</div></div>
+                <div class="head"><div>Ασθενής / Θεράπων</div><div>Περιστατικό / Εισαγωγή</div><div>Εργαστηριακά</div><div>Αντιπηκτική</div><div>Συννοσηρότητες</div><div>Μεταγγίσεις</div><div>Εκκρεμότητες</div></div>
                 ${patients.map(printablePatientRow).join('')}
             </main>
             <script>window.addEventListener('load',()=>setTimeout(()=>window.print(),180));<\/script>
@@ -1866,7 +1972,6 @@
                     <div class="do-board">
                         <div class="do-board-head">
                             <div>Θάλαμος / Κλίνη<br>Ασθενής / Θεράπων</div>
-                            <div>Ηλικία</div>
                             <div>Περιστατικό<br><span class="do-muted">εισαγωγή / ΜΤΧ</span></div>
                             <div>Εργαστηριακά</div>
                             <div>Αντιπηκτική αγωγή</div>
@@ -1882,6 +1987,7 @@
                     <div class="do-stat"><span>Συνολικοί ασθενείς</span><strong data-stat="patients">0</strong></div>
                     <div class="do-stat">
                         <span>Ασθενείς με τιμές εργαστηρίων</span><strong data-stat="labs">0/0</strong>
+                        <div class="do-muted" data-ward-status></div>
                         <button type="button" class="do-secondary" id="do-retry-labs" hidden
                             title="Νέα ανάγνωση μόνο για τις κενές γραμμές, από την προβολή Νοσηλεία">Επανάληψη κενών</button>
                     </div>
@@ -1916,6 +2022,13 @@
         // Run the same reader on a manually opened view without exposing results.
         labLayoutFlags(root) {
             const flags = [];
+            if (A.wardLabs && root.querySelectorAll('input[name="ward_nr"]').length &&
+                !root.querySelector('input[name="pn"]') && root.querySelector('[data-subname][data-values]')) {
+                const index = wardLabIndex(root, getWardNumber());
+                flags.push(...index.flags);
+                if (index.groups.size) flags.push('parsed');
+                return flags;
+            }
             const elements = [...root.querySelectorAll('[data-subname][data-values]')];
             if (elements.some(el => targetForLabElement(el))) flags.push('known-label');
             if (elements.some(el => parseLabSeries(el.getAttribute('data-values')).length)) flags.push('valid-series');
