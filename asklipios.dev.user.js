@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular (DEV)
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.18.0.2
+// @version      0.18.0.3
 // @description  Development build — test environment only
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -16,7 +16,7 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/22-clinical-catalog.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/90-legacy-app.js?v=0.16.3-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/60-odigies.js?v=0.16.0-dev.1
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.2
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.3
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/45-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/46-clinical-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/26-medications-catalog.js?v=0.16.2-dev.1
@@ -35,7 +35,7 @@
 (function () {
     'use strict';
 
-    console.log('Asklipios Modular DEV loader 0.18.0.2 loaded');
+    console.log('Asklipios Modular DEV loader 0.18.0.3 loaded');
     console.log('Loaded modules:', window.Asklipios?.modules);
 })();
 

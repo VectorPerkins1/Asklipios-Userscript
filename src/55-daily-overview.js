@@ -1,6 +1,6 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.2
+ * Version 0.18.0-dev.3
  *
  * All-patient ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.2';
+    const VERSION = '0.18.0-dev.3';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -30,15 +30,20 @@
     const LEGACY_STORAGE_PREFIX = 'asklipios.daily-overview.v1';
     const MISSING_PATIENT_TTL_MS = 48 * 60 * 60 * 1000;
 
+    // Fixed reading order on screen and paper. CRP1 is the Care catalogue name.
     const LAB_TARGETS = [
-        { key: 'Hgb', subnames: ['HGB'], aliases: ['HGB', 'HB', 'ΑΙΜΟΣΦΑΙΡΙΝΗ'] },
-        { key: 'PLTs', subnames: ['PLT'], aliases: ['PLT', 'PLTS', 'PLATELETS', 'ΑΙΜΟΠΕΤΑΛΙΑ'] },
-        { key: 'Ur', subnames: ['ΟΥΡΙΑ ΑΙΜ', 'UREA'], aliases: ['UREA', 'ΟΥΡΙΑ ΑΙΜ', 'ΟΥΡΙΑ'] },
-        { key: 'Cr', subnames: ['ΚΡΕΑΤΙ ΑΙΜ', 'CREATININE'], aliases: ['CREATININE', 'CREAT', 'ΚΡΕΑΤΙ ΑΙΜ', 'ΚΡΕΑΤΙΝΙΝΗ'] },
-        { key: 'Na', subnames: ['ΝΑΤΡΙΟ', 'NA'], aliases: ['NA', 'SODIUM', 'ΝΑΤΡΙΟ'] },
-        { key: 'K', subnames: ['Κ', 'K'], aliases: ['K', 'POTASSIUM', 'ΚΑΛΙΟ'] },
-        { key: 'SGOT', subnames: ['SGOT/AST', 'SGOT', 'AST'], aliases: ['SGOT', 'AST'] },
-        { key: 'SGPT', subnames: ['SGPT', 'ALT/SGPT', 'ALT'], aliases: ['SGPT', 'ALT'] }
+        { key: 'Hgb', aliases: ['HGB', 'HB', 'ΑΙΜΟΣΦΑΙΡΙΝΗ'] },
+        { key: 'HCT', aliases: ['HCT', 'HT', 'ΑΙΜΑΤΟΚΡΙΤΗΣ'] },
+        { key: 'PLTs', aliases: ['PLT', 'PLTS', 'PLATELETS', 'ΑΙΜΟΠΕΤΑΛΙΑ'] },
+        { key: 'WBC', aliases: ['WBC', 'ΛΕΥΚΑ', 'ΛΕΥΚΑ ΑΙΜΟΣΦΑΙΡΙΑ', 'ΛΕΥΚΟΚΥΤΤΑΡΑ'] },
+        { key: 'K', aliases: ['Κ', 'K', 'K+', 'Κ+', 'POTASSIUM', 'ΚΑΛΙΟ', 'ΚΑΛΙΟ ΑΙΜΑΤΟΣ'] },
+        { key: 'Na', aliases: ['NA', 'NA+', 'SODIUM', 'ΝΑΤΡΙΟ', 'ΝΑΤΡΙΟ ΑΙΜΑΤΟΣ'] },
+        { key: 'Ur', aliases: ['ΟΥΡΙΑ ΑΙΜ', 'ΟΥΡΙΑ ΑΙΜΑΤΟΣ', 'UREA', 'ΟΥΡΙΑ'] },
+        { key: 'Cr', aliases: ['ΚΡΕΑΤΙ ΑΙΜ', 'ΚΡΕΑΤΙΝΙΝΗ ΑΙΜΑΤΟΣ', 'CREATININE', 'CREAT', 'ΚΡΕΑΤΙΝΙΝΗ'] },
+        { key: 'SGOT', aliases: ['SGOT/AST', 'AST/SGOT', 'SGOT', 'AST'] },
+        { key: 'SGPT', aliases: ['SGPT/ALT', 'ALT/SGPT', 'SGPT', 'ALT'] },
+        { key: 'CRP', optional: true, aliases: ['CRP', 'CRP1', 'C REACTIVE PROTEIN', 'C ΑΝΤΙΔΡΩΣΑ ΠΡΩΤΕΪΝΗ'] },
+        { key: 'ΤΚΕ', optional: true, aliases: ['ΤΚΕ', 'TKE', 'ESR', 'ΤΑΧΥΤΗΤΑ ΚΑΘΙΖΗΣΗΣ ΕΡΥΘΡΩΝ', 'ΤΚΕ ΤΑΧΥΤΗΤΑ ΚΑΘΙΖΗΣΗΣ ΕΡΥΘΡΩΝ'] }
     ];
 
     const COMORBIDITY_OPTIONS = [
@@ -153,15 +158,10 @@
         return (Date.parse(today) - Date.parse(date)) / 86400000;
     }
 
-    function hospitalizationDay(value, referenceDay = todayIso()) {
-        const days = elapsedDays(value, referenceDay);
-        return days === null ? '' : `${days + 1}η ημέρα νοσηλείας`;
-    }
-
     function postoperativeLabel(value, referenceDay = todayIso()) {
         const days = elapsedDays(value, referenceDay);
         if (days === null) return '';
-        return days === 0 ? 'Ημέρα χειρουργείου' : `${days}η ΜΤΧ`;
+        return days === 0 ? '0 ΜΤΧ' : `${days}η ΜΤΧ`;
     }
 
     function ageYearsFromBirthDate(value, referenceDay = todayIso()) {
@@ -306,9 +306,7 @@
             incident: String(value.incident || ''),
             doctor: String(value.doctor || ''),
             labs: normalizeLabs(value.labs),
-            // Older cached surgery dates had no provenance. Keep only confirmed
-            // saves and explicit local corrections between visits.
-            savedSurgeryDate: normalizeDate(value.savedSurgeryDate),
+            // Re-read performed acts on every visit. Never inherit a report or entry date.
             manualSurgeryDate: normalizeDate(value.manualSurgeryDate),
             surgeryDate: '',
             anticoagulationKey: String(value.anticoagulationKey || ''),
@@ -539,7 +537,7 @@
                 encounterNr, room, bed, name, lastSeenAt: seenAt,
                 ...demographics([{ ...plan, source: 'Πλάνο κλινικής' }], boardDay),
                 incident: plan.incident || '', doctor: plan.doctor || '',
-                reportDate: '', executionDate: '', labs: {}, fetchedAt: '', warning: ''
+                executionDate: '', labs: {}, fetchedAt: '', warning: ''
             });
             Object.assign(data, surgerySummary(data, boardDay));
         }
@@ -570,8 +568,8 @@
             #${OVERLAY_ID} .do-status{font-size:12px;color:#5b6b7b;min-width:190px;text-align:right}
             #${OVERLAY_ID} .do-shell{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) 205px}
             #${OVERLAY_ID} .do-main{overflow:auto;min-width:0;padding:0 8px 8px 0}
-            #${OVERLAY_ID} .do-board{min-width:1592px;background:#fff;border:1px solid #aaa}
-            #${OVERLAY_ID} .do-board-head,#${OVERLAY_ID} .do-patient-row{display:grid;grid-template-columns:148px 66px 208px 134px 230px 184px 170px 170px minmax(280px,1fr)}
+            #${OVERLAY_ID} .do-board{min-width:1682px;background:#fff;border:1px solid #aaa}
+            #${OVERLAY_ID} .do-board-head,#${OVERLAY_ID} .do-patient-row{display:grid;grid-template-columns:148px 66px 208px 134px 340px 184px 170px 170px minmax(260px,1fr)}
             #${OVERLAY_ID} .do-board-head{position:sticky;top:0;z-index:10;background:#d9eaf7;color:#111;border-bottom:1px solid #888;font-size:11px;font-weight:700}
             #${OVERLAY_ID} .do-board-head>div{padding:9px 8px;border-right:1px solid #d9e2eb}
             #${OVERLAY_ID} .do-patient-row{border-bottom:1px solid #bbb;align-items:stretch;background:#fff}
@@ -583,11 +581,12 @@
             #${OVERLAY_ID} .do-age{font-weight:700}
             #${OVERLAY_ID} .do-muted{color:#555;font-size:11px}
             #${OVERLAY_ID} .do-postop{display:inline-block;margin-top:5px;padding:3px 6px;border-radius:0;background:#e6f4ea;color:#26743b;font-size:10px;font-weight:700}
-            #${OVERLAY_ID} .do-lab-grid{display:flex;flex-wrap:wrap;gap:4px}
-            #${OVERLAY_ID} .do-lab-chip{border:1px solid #d5dee7;border-radius:0;background:#f8fafc;padding:3px 5px;white-space:nowrap;font-size:10px}
-            #${OVERLAY_ID} .do-lab-chip.do-trend-up{border-left:3px solid #2474c6}
-            #${OVERLAY_ID} .do-lab-chip.do-trend-down{border-left:3px solid #d97706}
-            #${OVERLAY_ID} .do-lab-chip.do-trend-same{border-left:3px solid #7b8794}
+            #${OVERLAY_ID} .do-lab-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;font-size:11px;font-variant-numeric:tabular-nums}
+            #${OVERLAY_ID} .do-lab-chip{display:grid;grid-template-columns:34px 57px minmax(0,1fr);align-items:baseline;gap:3px;padding:3px 1px;border-bottom:1px solid #d5dee7}
+            #${OVERLAY_ID} .do-lab-chip b{color:#193d60}
+            #${OVERLAY_ID} .do-lab-chip time{color:#505e6a;font-size:10px;white-space:nowrap}
+            #${OVERLAY_ID} .do-lab-chip strong{text-align:right;font-size:11px;color:#111;overflow-wrap:anywhere}
+
             #${OVERLAY_ID} .do-empty{color:#666;font-size:11px}
             #${OVERLAY_ID} select,#${OVERLAY_ID} input,#${OVERLAY_ID} textarea{font:inherit;border:1px solid #b9c6d3;border-radius:0;background:#fff;padding:5px 6px;max-width:100%}
             #${OVERLAY_ID} .do-inline{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
@@ -643,37 +642,45 @@
     }
 
     function labComparisonText(entry) {
-        if (!entry?.latest?.value) return '';
-        const latest = formatLabDisplayValue(entry.latest.value);
-        if (!entry.previous?.value) return latest;
-        const previous = formatLabDisplayValue(entry.previous.value);
+        const value = formatLabDisplayValue(entry?.latest?.value);
+        if (!value) return '—';
         const symbol = entry.trend === 'up' ? '↑' : entry.trend === 'down' ? '↓' : entry.trend === 'same' ? '=' : '';
-        return `${previous} → ${latest} ${symbol}`.trim();
+        return symbol ? `${value} ${symbol}` : value;
     }
 
     function labComparisonTitle(entry) {
-        if (!entry?.latest) return '';
-        const parts = [];
-        if (entry.previous?.date) parts.push(`${formatGreekDate(entry.previous.date)}: ${formatLabDisplayValue(entry.previous.value)}`);
-        if (entry.latest?.date) parts.push(`${formatGreekDate(entry.latest.date)}: ${formatLabDisplayValue(entry.latest.value)}`);
-        if (entry.unit) parts.push(entry.unit);
-        return parts.join(' · ');
+        if (!entry?.latest) return 'Δεν βρέθηκε τιμή';
+        const describe = point => [
+            formatGreekDate(point.date), point.time, '·', formatLabDisplayValue(point.value), entry.unit
+        ].filter(Boolean).join(' ');
+        const parts = [`Τελευταία μέτρηση  ${describe(entry.latest)}`];
+        if (entry.previous) parts.push(`Προηγούμενη μέτρηση  ${describe(entry.previous)}`);
+        return parts.join('\n');
     }
 
     function labsHtml(labs, print = false) {
-        const groups = new Map();
-        for (const { key } of LAB_TARGETS) {
+        const items = [];
+        for (const { key, optional } of LAB_TARGETS) {
             const entry = labs?.[key];
-            if (!entry?.latest?.value) continue;
-            const date = formatGreekDate(entry.latest.date);
-            if (!groups.has(date)) groups.set(date, []);
-            groups.get(date).push(`<span class="do-lab-chip do-trend-${escapeHtml(entry.trend || 'none')}"
-                title="${escapeHtml(labComparisonTitle(entry))}"><b>${key}</b> ${escapeHtml(labComparisonText(entry))}</span>`);
+            if (optional && !entry?.latest?.value) continue;
+            const date = formatGreekDate(entry?.latest?.date);
+            const value = escapeHtml(labComparisonText(entry));
+            const title = escapeHtml(labComparisonTitle(entry));
+            items.push({ key, date, value, title });
         }
-        if (!groups.size) return print ? '—' : '<span class="do-empty">—</span>';
-        return [...groups].map(([date, chips]) =>
-            `<div class="do-source">Τελευταία τιμή · ${date}</div><div class="do-lab-grid">${chips.join(' ')}</div>`
-        ).join('');
+        if (print) {
+            // Share the date only between adjacent results. Keep the requested order.
+            const groups = [];
+            for (const { key, date, value } of items) {
+                if (groups.at(-1)?.date !== date) groups.push({ date, readings: [] });
+                groups.at(-1).readings.push(`<span><b>${key}</b> ${value}</span>`);
+            }
+            return groups.map(group => `<div class="do-print-labs">${group.date ? `<time>${group.date}</time>` : ''}
+                ${group.readings.join(' ')}</div>`).join('');
+        }
+        return `<div class="do-lab-grid">${items.map(({ key, date, value, title }) =>
+            `<div class="do-lab-chip" title="${title}"><b>${key}</b><time>${date}</time><strong>${value}</strong></div>`
+        ).join('')}</div>`;
     }
 
     function anticoagulationHtml(data) {
@@ -771,15 +778,11 @@
 
     function stayHtml(data, print = false) {
         const postop = postoperativeLabel(data.surgeryDate, boardDay);
-        const admission = data.admissionDate
-            ? `${data.wardEntryOnly ? 'Εισ. κλινικής' : 'Εισ.'} ${formatGreekDate(data.admissionDate)} · ${hospitalizationDay(data.admissionDate, boardDay)}`
-            : 'Εισαγωγή —';
+        const admission = formatGreekDate(data.admissionDate) || '—';
         return `${escapeHtml(data.incident || '—')}
-            <div class="do-stay" title="${escapeHtml(data.admissionSource)}">${escapeHtml(admission)}</div>
-            ${postop ? `<div class="do-postop">${escapeHtml(postop)} · Χ/Ο ${formatGreekDate(data.surgeryDate)}</div>
+            <div class="do-stay" title="${escapeHtml(data.admissionSource)}">Εισαγωγή: ${admission}</div>
+            ${postop ? `<div class="do-postop">${escapeHtml(postop)} · ${formatGreekDate(data.surgeryDate)}</div>
                 <div class="do-source">${escapeHtml(data.surgerySource)}</div>` : ''}
-            ${data.executionDate && data.surgeryDate && data.executionDate > data.surgeryDate
-                ? `<div class="do-warning">Έλεγχος ΜΤΧ · Νεότερη συνδεδεμένη πράξη ${formatGreekDate(data.executionDate)}</div>` : ''}
             ${data.warning ? `<div class="do-warning">${escapeHtml(data.warning)}</div>` : ''}
             ${print || !data.manualSurgeryDate || data.surgeryDate === data.manualSurgeryDate ? '' :
                 '<div class="do-warning">Εκτός νοσηλείας η τοπική ημερομηνία</div>'}`;
@@ -1057,7 +1060,6 @@
             age: dob ? ageYearsFromBirthDate(dob.birth, day) : (explicit?.age || ''),
             ageSource: dob ? `${dob.source} · ημερομηνία γέννησης` : (explicit?.source || ''),
             admissionDate,
-            wardEntryOnly: Boolean(entry && !official),
             admissionSource: official ? entry.source : (entry ? 'Έναρξη νοσηλείας στην κλινική' : '')
         };
     }
@@ -1079,45 +1081,45 @@
         };
     }
 
-    function linkedExecutionDates(doc) {
-        const rows = [...doc.querySelectorAll('#medacts-table tr')];
-        let executionColumn = -1;
+    function actExecution(doc, admissionDate, day) {
         const dates = [];
-        for (const row of rows) {
+        const linkedDates = [];
+        let executionColumn = -1;
+        let hasActs = false;
+        for (const row of doc.querySelectorAll('#medacts-table tr')) {
             const cells = rowCells(row);
-            if (!row.hasAttribute('data-id')) {
-                const index = cells.findIndex(cell => /^ΗΜΕΡΟΜΗΝΙΑ ΕΚΤΕΛΕΣΗΣ/.test(normalizeText(compactText(cell))));
-                if (index >= 0) executionColumn = index;
+            const header = cells.findIndex(cell =>
+                /^(?:ΗΜΕΡΟΜΗΝΙΑ|ΗΜ\/?ΝΙΑ|ΗΜ\.)\s+ΕΚΤΕΛΕΣΗΣ/.test(normalizeText(compactText(cell)))
+            );
+            if (header >= 0) {
+                executionColumn = header;
                 continue;
             }
-            if (executionColumn < 0 || !cells[executionColumn] || row.matches('.strike,[data-cancelled="1"]')
+            if (!row.hasAttribute('data-id') && row.getAttribute('data-type') !== 'drg') continue;
+            if (row.matches('.strike,[data-cancelled="1"],[data-cancelled="true"],[data-deleted="1"]')
                 || row.querySelector('.strike,del,s')) continue;
-            // Care marks an act used in a surgical report in its deletion warning.
-            // Inspect the attribute only. Never invoke a control on the chart.
+            hasActs = true;
+            if (executionColumn < 0 || !cells[executionColumn]) continue;
+            const date = normalizeDate(compactText(cells[executionColumn]));
+            if (!date) continue;
+            dates.push(date);
+
+            // A linked procedure is a better match when several acts exist.
+            // Neither the report itself nor its date is required. Never run onclick.
             const linked = /^[1-9]\d*$/.test(row.getAttribute('data-op-doc-id') || '')
                 || [...row.querySelectorAll('[onclick]')].some(control => {
                     const code = control.getAttribute('onclick') || '';
                     return /deleteDrgMedActComplete\s*\(/.test(code)
                         && normalizeText(code).includes('ΣΤΟ ΠΡΑΚΤΙΚΟ ΧΕΙΡΟΥΡΓΕΙΟΥ');
                 });
-            const date = linked && normalizeDate(compactText(cells[executionColumn]));
-            if (date) dates.push(date);
+            if (linked) linkedDates.push(date);
         }
-        return dates;
-    }
-
-    function savedReportDates(doc) {
-        const dates = [];
-        // The empty "new" form can default to today. Only read an existing record.
-        for (const record of doc.querySelectorAll('[data-op-doc-id],form,tr')) {
-            const value = name => record.querySelector(`[name="${name}"],[id="${name}"]`)?.getAttribute('value');
-            const id = record.getAttribute('data-op-doc-id') || value('opDocId');
-            if (!/^[1-9]\d*$/.test(id || '')) continue;
-            if (record.tagName === 'FORM' && record.querySelectorAll('[name="opDocDate"],#opDocDate').length !== 1) continue;
-            const date = firstDate(record.getAttribute('data-op-doc-date'), value('opDocDate'));
-            if (date) dates.push(date);
-        }
-        return dates;
+        const linked = latestInStay(linkedDates, admissionDate, day);
+        return {
+            executionDate: linked || latestInStay(dates, admissionDate, day),
+            linked: Boolean(linked),
+            hasActs
+        };
     }
 
     function latestInStay(dates, admissionDate, day = todayIso()) {
@@ -1126,69 +1128,116 @@
     }
 
     function surgerySummary(data, day = todayIso()) {
-        const inStay = (...dates) => latestInStay(dates, data.admissionDate, day);
-        const manual = inStay(data.manualSurgeryDate);
-        const report = inStay(data.reportDate, data.savedSurgeryDate);
-        const linked = inStay(data.executionDate);
+        const manual = latestInStay([data.manualSurgeryDate], data.admissionDate, day);
+        const execution = latestInStay([data.executionDate], data.admissionDate, day);
         if (manual) return { surgeryDate: manual, surgerySource: 'Τοπική διόρθωση' };
-        if (report) {
-            const source = report === data.reportDate ? 'Πρακτικό' : 'Αποθηκευμένο πρακτικό Helper';
-            return { surgeryDate: report, surgerySource: source };
-        }
-        if (linked) return { surgeryDate: linked, surgerySource: 'Εκτέλεση πράξης με πρακτικό' };
+        if (execution) return {
+            surgeryDate: execution,
+            surgerySource: data.linked ? 'Εκτέλεση πράξης με πρακτικό' : 'Εκτέλεση ιατρικής πράξης'
+        };
         return { surgeryDate: '', surgerySource: '' };
     }
 
+    function labKey(value) {
+        // Accept CRP1, C.R.P., Τ.Κ.Ε. and spacing variants without substring
+        // matches (e.g. urine tests or an unrelated result containing "Cr").
+        return normalizeText(value).replace(/[.\s-]+/g, '');
+    }
+
+    const labAliases = new Map(LAB_TARGETS.flatMap(target =>
+        target.aliases.map(alias => [labKey(alias), target])
+    ));
+
     function targetForLabElement(element) {
-        const subname = normalizeText(element?.getAttribute('data-subname') || '');
-        return LAB_TARGETS.find(target => [...target.subnames, ...target.aliases]
-            .some(label => subname === normalizeText(label))) || null;
+        const name = element?.getAttribute('data-subname') || compactText(element);
+        return labAliases.get(labKey(name)) || null;
+    }
+
+    function newestLabFirst(a, b) {
+        return b.date.localeCompare(a.date) || b.time.localeCompare(a.time);
     }
 
     function parseLabSeries(raw) {
         const series = [];
-        const regex = /\[\s*['"](\d{4}-\d{2}-\d{2})['"]\s*,\s*(['"]?)(-?\d+(?:[.,]\d+)?|[^\],]+?)\2\s*\]/g;
-        let match;
-        while ((match = regex.exec(String(raw || ''))) !== null) {
+        // Care supplies newest-first [date, value] pairs, usually single quoted.
+        // Preserve distinct same-day measurements, including quoted decimal commas.
+        const pair = /\[\s*['"]([^'"\]]+)['"]\s*,\s*(?:'([^']*)'|"([^"]*)"|([^\[\]]+?))\s*\]/g;
+        for (const match of String(raw || '').matchAll(pair)) {
             const date = normalizeDate(match[1]);
-            const value = String(match[3] || '').trim().replace(',', '.');
-            if (date && value && !/^(?:null|undefined|NaN|[-—])$/i.test(value)) series.push({ date, value });
+            const value = (match[2] ?? match[3] ?? match[4] ?? '').trim();
+            if (!date || !value || /^(?:NULL|UNDEFINED|NAN|[-—]+|ΕΚΚΡΕΜΕΙ)$/.test(normalizeText(value))) continue;
+            const clock = match[1].match(/[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+            const time = clock ? `${clock[1].padStart(2, '0')}:${clock[2]}:${clock[3] || '00'}` : '';
+            series.push({ date, time, value });
         }
-        const unique = new Map();
-        series.forEach(point => {
-            if (!unique.has(point.date)) unique.set(point.date, point);
-        });
-        return [...unique.values()].sort((a, b) => b.date.localeCompare(a.date));
+        return series;
     }
 
     function labTrend(latest, previous) {
         if (!latest || !previous) return '';
-        const current = Number(String(latest.value).replace(',', '.'));
-        const old = Number(String(previous.value).replace(',', '.'));
+        const reading = point => {
+            const text = String(point.value ?? '').trim().replace(',', '.');
+            return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : NaN;
+        };
+        const current = reading(latest);
+        const old = reading(previous);
         if (!Number.isFinite(current) || !Number.isFinite(old)) return '';
-        if (current > old) return 'up';
-        if (current < old) return 'down';
-        return 'same';
+        return current > old ? 'up' : current < old ? 'down' : 'same';
+    }
+
+    function readUnplottedLabs(scope, byTest) {
+        // Some results (especially inequalities) have no graph. Care's table
+        // places dates in the header, then the test name in the second cell.
+        // Never read the hidden report/identity tooltip as part of the value.
+        for (const table of scope.querySelectorAll('table')) {
+            const [header, ...rows] = table.querySelectorAll('tr');
+            if (!header) continue;
+            const dates = rowCells(header).map(cell => normalizeDate(compactText(cell).split('*')[0]));
+            if (!dates.some(Boolean)) continue;
+            for (const row of rows) {
+                const cells = rowCells(row);
+                if (cells.length !== dates.length || cells.length < 3) continue;
+                const target = targetForLabElement(cells[1]);
+                if (!target) continue;
+                const points = byTest.get(target.key) || [];
+                const unit = String(cells[1].getAttribute('data-mm') || '').trim();
+                for (let i = 2; i < cells.length; i++) {
+                    const date = dates[i];
+                    if (!date || points.some(point => point.date === date)) continue;
+                    const cell = cells[i];
+                    const visible = cell.querySelector('a > font') || (!cell.children.length ? cell : null);
+                    const value = compactText(visible);
+                    if (!/^(?:[<>≤≥]=?\s*)?[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value)) continue;
+                    points.push({ date, value, time: '', unit });
+                }
+                if (points.length) byTest.set(target.key, points);
+            }
+        }
     }
 
     function extractComparedLabs(doc) {
         const results = {};
         const scope = doc.querySelector('#lab_results');
         if (!scope) return results;
-        const elements = [...scope.querySelectorAll('[data-subname][data-values]')];
-        for (const element of elements) {
+        const byTest = new Map();
+        for (const element of scope.querySelectorAll('[data-subname][data-values]')) {
             const target = targetForLabElement(element);
-            if (!target || results[target.key]) continue;
+            if (!target) continue;
+            const unit = String(element.getAttribute('data-mm') || '').replace(/\s+/g, ' ').trim();
             const series = parseLabSeries(element.getAttribute('data-values'));
             if (!series.length) continue;
-            const latest = series[0];
-            const previous = series[1] || null;
-            results[target.key] = {
-                latest,
-                previous,
-                trend: labTrend(latest, previous),
-                unit: String(element.getAttribute('data-mm') || '').replace(/\s+/g, ' ').trim()
-            };
+            const points = byTest.get(target.key) || [];
+            // The same historical series can appear in more than one laboratory row.
+            const unique = series.filter(point => !points.some(prior => prior.date === point.date
+                && prior.time === point.time && prior.value === point.value && prior.unit === unit));
+            points.push(...unique.map(point => ({ ...point, unit })));
+            byTest.set(target.key, points);
+        }
+        readUnplottedLabs(scope, byTest);
+        for (const [key, points] of byTest) {
+            const [latest, prior] = points.sort(newestLabFirst);
+            const previous = prior && normalizeText(prior.unit) === normalizeText(latest.unit) ? prior : null;
+            results[key] = { latest, previous, trend: labTrend(latest, previous), unit: latest.unit };
         }
         return results;
     }
@@ -1219,29 +1268,21 @@
             }
         }
         const { age, admissionDate } = demographicsData;
-        const executions = doc ? linkedExecutionDates(doc) : [];
-        const executionDate = latestInStay(executions, admissionDate, day);
-        let reportDate = '';
-        const reportUrl = patientLink(doc, '/modules/surgery/op-document-drg.php', 'encounter_nr', encounterNr);
-        if (reportUrl && doc.querySelector('#medacts-table tr[data-id], [data-op-doc-id]')) {
-            const reportDoc = await readCare(reportUrl, signal).catch(() => null);
-            if (documentMatches(reportDoc, encounterNr, false)) {
-                reportDate = latestInStay(savedReportDates(reportDoc), admissionDate, day);
-            }
-        }
+        const act = doc ? actExecution(doc, admissionDate, day) : { executionDate: '', linked: false };
         signal.throwIfAborted();
+
         const problems = [];
         if (!doc) problems.push('Χωρίς καρτέλα');
         if (!record?.name && !patient.name) problems.push('Χωρίς επιβεβαιωμένο όνομα');
         if (!age) problems.push('Λείπει ηλικία');
         if (!admissionDate) problems.push('Λείπει εισαγωγή');
-        if (executions.length && !executionDate && !reportDate) problems.push('Έλεγχος ημ/νίας πράξης');
+        if (act.hasActs && !act.executionDate) problems.push('Χωρίς έγκυρη ημερομηνία εκτέλεσης');
         return {
             ...demographicsData,
             name: record?.name || patient.name,
             incident: details.primary || plan.incident || details.incident || '',
             doctor: plan.doctor || details.doctor || '',
-            executionDate, reportDate,
+            executionDate: act.executionDate, linked: act.linked,
             labs: doc ? extractComparedLabs(doc) : {},
             fetchedAt: doc || record ? nowIso() : '',
             warning: !doc && !record ? 'Αποτυχία ανάγνωσης Care' : problems.join(' · ')
@@ -1378,7 +1419,7 @@
                 h1{font-size:12pt;margin:0 0 1mm}
                 .notes{width:42%;white-space:pre-wrap;font-size:6.3pt}
                 .board{border:.25mm solid #777}
-                .head,.patient-row{display:grid;grid-template-columns:18mm 12mm 32mm 20mm 30mm 22mm 20mm 17mm minmax(27mm,1fr)}
+                .head,.patient-row{display:grid;grid-template-columns:18mm 11mm 29mm 19mm 38mm 21mm 19mm 16mm minmax(27mm,1fr)}
                 .head{font-weight:bold;background:#eaf1f8;color:#163f70}
                 .head>div,.patient-row>div{border-right:.2mm solid #aaa;padding:1.2mm;overflow-wrap:anywhere}
                 .head>div:last-child,.patient-row>div:last-child{border-right:0}
@@ -1386,7 +1427,10 @@
                 .patient-row:nth-child(odd){background:#fafafa}
                 .patient b{font-size:7pt;color:#0d4f99}
                 small{font-size:5.3pt;color:#555}
-                .labs span{display:inline-block;margin:0 .8mm .7mm 0;border:.15mm solid #bbb;padding:.4mm .7mm;max-width:100%;overflow-wrap:anywhere}
+                .do-print-labs{font-variant-numeric:tabular-nums;line-height:1.2}
+                .do-print-labs+.do-print-labs{margin-top:.45mm}
+                .do-print-labs time{display:block;color:#444;font-weight:bold;border-bottom:.15mm solid #bbb}
+                .do-print-labs span{display:inline-block;min-width:47%;max-width:100%;overflow-wrap:anywhere}
                 .do-postop{font-weight:bold;color:#164628}
                 .do-stay,.do-source{font-size:5.7pt;color:#333}
                 .do-warning{font-weight:bold;color:#882a0d}
@@ -1402,18 +1446,11 @@
         popup.document.close();
     }
 
-    function recordSurgeryDate(encounterNr, value) {
-        const key = String(encounterNr || '');
-        const date = normalizeDate(value);
-        if (!validEncounter(key) || !date || date > todayIso()) return;
-        const data = state.patients[key] ||= normalizePatientData({ encounterNr: key });
-        if (data.savedSurgeryDate && date <= data.savedSurgeryDate) return;
-        data.savedSurgeryDate = date;
-        data.lastSeenAt ||= nowIso();
-        Object.assign(data, surgerySummary(data));
-        saveState();
-        const row = getDocument()?.getElementById(OVERLAY_ID)?.querySelector(`[data-pn="${key}"]`);
-        if (row) updateSummary(row, data);
+    // The legacy callback supplies the report date, not the execution date.
+    // Invalidate a visible board only. The next open always reads fresh acts.
+    function recordSurgeryDate(encounterNr) {
+        if (refreshController || !roster.includes(String(encounterNr))) return;
+        if (getDocument()?.getElementById(OVERLAY_ID)) void refreshFromCare();
     }
 
     function open() {
@@ -1427,7 +1464,7 @@
         overlay.id = OVERLAY_ID;
         overlay.innerHTML = `
             <div class="do-header">
-                <div><div class="do-title">Ασκληπιός Helper — Ημερήσια Επισκόπηση</div><div class="do-subtitle">Ημέρα εισαγωγής = 1η νοσηλείας · Ημέρα χειρουργείου = 0 · Εργαστηριακά από παλαιότερη σε νεότερη τιμή</div></div>
+                <div><div class="do-title">Ασκληπιός Helper — Ημερήσια Επισκόπηση</div><div class="do-subtitle">Ημέρα εκτέλεσης πράξης = 0 ΜΤΧ · Εργαστηριακά σε σύγκριση με την προηγούμενη τιμή · ↑ αύξηση · ↓ μείωση · = ίδια τιμή</div></div>
                 <div class="do-header-actions">
                     <span class="do-status" role="status"></span>
                     <button type="button" class="do-primary" id="do-refresh">Ενημέρωση από Care</button>
@@ -1489,10 +1526,7 @@
     };
 
     window.addEventListener('asklipios:surgery-saved', event => {
-        recordSurgeryDate(
-            event?.detail?.encounterNr,
-            event?.detail?.surgeryDate
-        );
+        recordSurgeryDate(event?.detail?.encounterNr);
     });
 
     A.modules.dailyOverview = {

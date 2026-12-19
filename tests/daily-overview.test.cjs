@@ -11,9 +11,9 @@ function load(runtime = {}, globals = {}) {
     const window = { Asklipios: { runtime }, location: { origin: 'https://ward.invalid' }, addEventListener() {} };
     window.top = window;
     // Keep the production API unchanged.
-    const exports = `window.test = { todayIso, normalizeDate, ageYearsFromBirthDate, hospitalizationDay,
+    const exports = `window.test = { todayIso, normalizeDate, ageYearsFromBirthDate, stayHtml,
         postoperativeLabel, nursingDetails, demographics, patientLink, currentPatients, documentMatches,
-        linkedExecutionDates, savedReportDates, surgerySummary, latestInStay, targetForLabElement,
+        actExecution, surgerySummary, latestInStay, targetForLabElement, extractComparedLabs, labsHtml,
         parseLabSeries, labTrend, labComparisonText, fetchPatientSnapshot, syncPatients, currentPatientData };`;
     vm.runInNewContext(source.replace('    A.dailyOverview = {', exports + ' A.dailyOverview = {'), {
         window, console: { log() {}, warn() {} }, URL, AbortController, AbortSignal, ...globals
@@ -40,15 +40,13 @@ test('age counts completed birthdays and handles an ISO date a second time', () 
     assert.equal(board.ageYearsFromBirthDate('1800-01-01', '2026-04-11'), '');
 });
 
-test('ward midnight and DST do not change the hospital or postoperative day', () => {
+test('ward midnight and DST do not change the postoperative day', () => {
     assert.equal(board.todayIso(new Date('2026-06-01T21:05:00Z')), '2026-06-02');
     assert.equal(board.todayIso(new Date('2026-01-01T21:05:00Z')), '2026-01-01');
+    assert.equal(board.postoperativeLabel('2026-03-29', '2026-03-31'), '2η ΜΤΧ');
     for (const [day, next] of [['2026-03-28','2026-03-29'], ['2026-10-24','2026-10-25'], ['2025-12-31','2026-01-01']]) {
-        assert.equal(board.hospitalizationDay(day, day), '1η ημέρα νοσηλείας');
-        assert.equal(board.hospitalizationDay(day, next), '2η ημέρα νοσηλείας');
-        assert.equal(board.postoperativeLabel(day, day), 'Ημέρα χειρουργείου');
+        assert.equal(board.postoperativeLabel(day, day), '0 ΜΤΧ');
         assert.equal(board.postoperativeLabel(day, next), '1η ΜΤΧ');
-        assert.equal(board.hospitalizationDay(next, day), '');
         assert.equal(board.postoperativeLabel(next, day), '');
     }
 });
@@ -111,51 +109,146 @@ function actRow(texts, { header = false, linked = false, cancelled = false } = {
     };
 }
 
-test('MTX uses only the execution column of non-cancelled acts linked to an operation', () => {
+test('admission has a single label with no count on screen or paper', () => {
+    for (const print of [false, true]) {
+        for (const wardEntryOnly of [false, true]) {
+            const html = board.stayHtml({ admissionDate: '2026-01-03', wardEntryOnly }, print);
+            assert.match(html, /Εισαγωγή: 03\/01\/2026/);
+            assert.doesNotMatch(html, /Εισ\.|κλινικής|ημέρα νοσηλείας/);
+        }
+        assert.match(board.stayHtml({}, print), /Εισαγωγή: —/);
+    }
+});
+
+const header = actRow(['Ημερομηνία Καταχώρησης', 'Πράξη', 'Ημερομηνία Εκτέλεσης'], { header: true });
+function execution(...rows) {
+    return board.actExecution({ querySelectorAll: () => rows }, '2026-04-02', '2026-04-15');
+}
+
+test('MTX uses execution, even with no report and a different registration date', () => {
+    const row = actRow(['15/04/2026', 'A', '13/04/2026 17:00:00']);
+    const result = execution(header, row);
+    assert.equal(result.executionDate, '2026-04-13');
+    assert.equal(board.postoperativeLabel(result.executionDate, '2026-04-15'), '2η ΜΤΧ');
+    const invalid = [execution(row), execution(header, actRow(['15/04/2026', 'B', '']))];
+    for (const act of invalid) {
+        assert.equal(act.executionDate, '');
+        assert.equal(board.surgerySummary({ ...act, reportDate: '2026-04-14', savedSurgeryDate: '2026-04-15' }).surgeryDate, '');
+    }
+});
+
+test('reject cancelled, future and earlier acts and prefer operations linked to a report', () => {
     const rows = [
-        actRow(['Ημερομηνία Καταχώρησης', 'Πράξη', 'Ημερομηνία Εκτέλεσης'], { header: true }),
-        actRow(['10/04/2026', 'A', '03/04/2026 17:00:00'], { linked: true }),
+        header,
+        actRow(['13/04/2026', 'A', '09/04/2026']),
         actRow(['11/04/2026', 'B', '10/04/2026']),
-        actRow(['11/04/2026', 'C', '11/04/2026'], { linked: true, cancelled: true })
+        actRow(['11/04/2026', 'C', '11/04/2026'], { linked: true, cancelled: true }),
+        actRow(['11/04/2026', 'D', '01/04/2026'], { linked: true }),
+        actRow(['12/04/2026', 'E', '16/04/2026'], { linked: true })
     ];
-    const dates = board.linkedExecutionDates({ querySelectorAll: () => rows });
-    assert.equal(dates.join(','), '2026-04-03');
-    assert.equal(board.linkedExecutionDates({ querySelectorAll: () => rows.slice(1) }).length, 0);
+    assert.equal(execution(...rows).executionDate, '2026-04-10');
+    rows.push(actRow(['13/04/2026', 'F', '08/04/2026'], { linked: true }));
+    rows.push(actRow(['14/04/2026', 'G', '04/04/2026'], { linked: true }));
+    assert.equal(execution(...rows).executionDate, '2026-04-08');
+    assert.equal(execution(...rows).linked, true);
 });
 
-test('ignore a new blank report, future surgery and earlier stays, keep the latest valid operation', () => {
-    const reports = ['new', '27'].map((id, i) => ({
-        querySelector: () => null,
-        getAttribute: key => key === 'data-op-doc-id' ? id : ['15/04/2026', '06/04/2026'][i]
-    }));
-    const saved = board.savedReportDates({ querySelectorAll: () => reports });
-    assert.equal(saved.join(','), '2026-04-06');
-    assert.equal(board.latestInStay(['2025-12-31', ...saved, '2026-05-01', '2026-04-04'], '2026-04-02', '2026-04-15'), '2026-04-06');
-    assert.equal(board.latestInStay(['2026-04-01','2026-05-02'], '2026-04-02', '2026-04-15'), '');
-});
-
-test('confirmed Helper dates survive refresh, local corrections are reversible', () => {
-    const data = { admissionDate: '2026-04-02', savedSurgeryDate: '2026-04-05', executionDate: '2026-04-04' };
+test('report dates cannot replace the execution date and a manual override can be reset', () => {
+    const data = { admissionDate: '2026-04-02', savedSurgeryDate: '2026-04-05',
+        reportDate: '2026-04-12', executionDate: '2026-04-04' };
     const result = () => board.surgerySummary(data, '2026-04-15');
-    assert.equal(result().surgeryDate, '2026-04-05');
+    assert.equal(result().surgeryDate, '2026-04-04');
     data.manualSurgeryDate = '2026-04-06';
     assert.equal(result().surgerySource, 'Τοπική διόρθωση');
     assert.equal(result().surgeryDate, '2026-04-06');
     data.manualSurgeryDate = '2026-04-01';
-    assert.equal(result().surgeryDate, '2026-04-05');
+    assert.equal(result().surgeryDate, '2026-04-04');
     data.manualSurgeryDate = '';
-    data.reportDate = '2026-04-12';
-    assert.equal(result().surgeryDate, '2026-04-12');
+    assert.equal(result().surgeryDate, '2026-04-04');
 });
 
-test('lab labels are exact, preserve decimal precision and avoid comparing non-numbers', () => {
+function results(...rows) {
+    const elements = rows.map(([name, series, unit = '']) => ({
+        getAttribute: key => ({ 'data-subname': name, 'data-values': series, 'data-mm': unit })[key]
+    }));
+    return board.extractComparedLabs({ querySelector: id =>
+        id === '#lab_results' ? { querySelectorAll: selector => selector === 'table' ? [] : elements } : null });
+}
+
+test('lab order, actual catalogue aliases, and conditional CRP and ESR on screen and paper', () => {
+    const labels = ['HGB', 'HCT', 'PLT', 'WBC', 'Κ', 'ΝΑΤΡΙΟ', 'ΟΥΡΙΑ ΑΙΜ', 'ΚΡΕΑΤΙ ΑΙΜ', 'SGOT/AST', 'SGPT'];
+    const expected = ['Hgb', 'HCT', 'PLTs', 'WBC', 'K', 'Na', 'Ur', 'Cr', 'SGOT', 'SGPT'];
+    const rows = labels.map((name, i) => [name, `[['2026-04-0${i % 2 + 1}',1],['2026-03-30',2]]`]).reverse();
+    const names = html => Array.from(html.matchAll(/<b>([^<]+)<\/b>/g), m => m[1]);
+    for (const print of [false, true]) {
+        const html = board.labsHtml(results(...rows, ['CRP1', '[]'], ['ΤΚΕ', "[['2026-04-02',null]]"]), print);
+        assert.deepEqual(names(html), expected);
+        assert.equal((html.match(/↓/g) || []).length, 10);
+        assert.equal((html.match(/<time>01\/04\/2026/g) || []).length, 5);
+        assert.equal((html.match(/<time>02\/04\/2026/g) || []).length, 5);
+        const extra = results(...rows, ['Τ.Κ.Ε.', "[['2026-04-01',21]]"], ['CRP1', "[['2026-04-02','<0.2']]"]);
+        const withExtras = board.labsHtml(extra, print);
+        assert.deepEqual(names(withExtras), [...expected, 'CRP', 'ΤΚΕ']);
+        assert.match(withExtras, /&lt;0,2/);
+        assert.match(withExtras, /21/);
+    }
     const target = s => board.targetForLabElement({ getAttribute: () => s })?.key;
-    assert.equal(target('Κ'), 'K');
-    assert.equal(target('SGOT/AST'), 'SGOT');
+    for (const label of ['CRP', 'C.R.P.', 'CRP1']) assert.equal(target(label), 'CRP');
+    for (const label of ['ΤΚΕ', 'Τ.Κ.Ε.', 'ESR', 'ΤΚΕ   ΤΑΧΥΤΗΤΑ ΚΑΘΙΖΗΣΗΣ ΕΡΥΘΡΩΝ']) assert.equal(target(label), 'ΤΚΕ');
     assert.equal(target('ΟΥΡΙΑ ΟΥΡΩΝ'), undefined);
-    const [latest, previous] = board.parseLabSeries("[['2026-03-26',1.123],['2026-03-27',1.128],['2026-03-28',null]]");
-    assert.equal(board.labComparisonText({ latest, previous, trend: board.labTrend(latest, previous) }), '1,123 → 1,128 ↑');
-    assert.equal(board.labTrend({ value: '<1' }, previous), '');
+});
+
+test('only latest result is shown, with its date and an arrow for a comparable pair', () => {
+    const series = [
+        ["[['2026-03-26',1.123],['2026-03-27',1.128],['2026-03-28',null]]", '1,128 ↑'],
+        ["[['2026-03-27','1,6'],['2026-03-26','1,7']]", '1,6 ↓'],
+        ["[['2026-03-27','1.20'],['2026-03-26',1.2]]", '1,20 ='],
+        ["[['2026-03-27','<0.5'],['2026-03-26','0.7']]", '<0,5'],
+        ["[['2026-03-27',0]]", '0']
+    ];
+    for (const [raw, text] of series) {
+        const entry = results(['HGB',raw]).Hgb;
+        assert.equal(entry.latest.date, '2026-03-27');
+        assert.equal(board.labComparisonText(entry), text);
+    }
+    const sample = results(['WBC',series[0][0]]);
+    const screen = board.labsHtml(sample);
+    assert.match(screen, /Προηγούμενη μέτρηση .*26\/03\/2026 · 1,123/);
+    assert.doesNotMatch(screen.replace(/title="[^"]*"/g, ''), /1,123/);
+    assert.doesNotMatch(board.labsHtml(sample, true), /1,123/);
+});
+
+test('compare adjacent measurements including same-day readings and ignore unit changes', () => {
+    const raw = "[['2026-03-25',12],['2026-03-26 09:00:00',15],['2026-03-26 17:00:00',14]]";
+    const timed = results(['CRP',raw,'mg/L'],['CRP1',raw,'mg/L']).CRP;
+    assert.equal(timed.trend, 'down');
+    assert.equal(timed.previous.value, '15');
+    const sameDay = results(['PLT',"[['2026-03-26',10],['2026-03-26',8],['2026-03-25',12]]"]).PLTs;
+    assert.equal(sameDay.trend, 'up');
+    const changed = results(['CRP',"[['2026-03-25',4]]",'mg/L'],['CRP1',"[['2026-03-26',2]]",'mg/dL']).CRP;
+    assert.equal(board.labComparisonText(changed), '2');
+    assert.equal(changed.previous, null);
+});
+
+test('an unplotted result uses its column date and only the visible cell value', () => {
+    const cell = (textContent, font) => ({
+        tagName: 'TD', textContent, children: font ? [{}] : [],
+        getAttribute: () => null,
+        querySelector: () => font ? { textContent: font } : null
+    });
+    const table = { querySelectorAll: () => [
+        { children: [cell(''), cell(''), cell('05/04/2026'), cell('01/04/2026')] },
+        { children: [cell(''), cell('CRP1'), cell('extra tooltip text', '<0,5'), cell('2,4')] },
+        { children: [cell(''), cell('ΤΚΕ'), cell('Εκκρεμεί'), cell('')] }
+    ] };
+    const labs = board.extractComparedLabs({ querySelector: () => ({
+        querySelectorAll: selector => selector === 'table' ? [table] : []
+    }) });
+    assert.equal(labs.CRP.latest.value, '<0,5');
+    assert.equal(labs.CRP.latest.date, '2026-04-05');
+    assert.equal(labs.CRP.trend, '');
+    assert.equal(labs['ΤΚΕ'], undefined);
+    assert.doesNotMatch(board.labsHtml(labs), /tooltip text/);
 });
 
 test('read-only nursing lookup can succeed when the chart is unavailable', async () => {
