@@ -7,8 +7,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const code = read('src/56-lab-check.js').replace('    A.labCheck = { remember, start };',
-    '    window.test = {report, session, sample, failed}; A.labCheck = { remember, start };');
+const code = read('src/56-lab-check.js').replace('    A.labCheck = {',
+    '    window.test = {report, session, sample, failed}; A.labCheck = {');
 const card = 'https://ward.invalid/modules/nursing/nursing-station-patient-informational.php?pn=99988&show_all_lab_exams=1&token=SECRET';
 const doc = { body: {}, querySelector: () => null, querySelectorAll: () => [] };
 function setup() {
@@ -35,6 +35,21 @@ test('failed reads remain in memory and only known flags survive export', () => 
     assert.deepEqual([...out.overview.retry], ['card','pn','all-view','parsed']);
     assert.doesNotMatch(JSON.stringify(out), /99988|SECRET|https|ward\.invalid|token/);
     assert.equal(report({overview: failed.get({})}).overview.outcome, 'no-trace');
+});
+
+test('a late read replaces the placeholder trace with fixed flags from the verified view', () => {
+    const { A, saved, report, failed } = setup();
+    const labs = {};
+    A.labCheck.remember(labs, 'render-view', doc, card, doc);
+    const url = card.replace('informational', 'laboratory').replace('exams=1', 'exams=0');
+    A.labCheck.rememberFrame(labs, 'outside-stay', url, doc);
+    const info = report({overview: failed.get(labs)}).overview;
+    assert.equal(info.outcome, 'outside-stay');
+    assert.deepEqual([...info.retry], ['frame', 'laboratory', 'pn', 'stay-view', 'parsed']);
+    assert.doesNotMatch(JSON.stringify(info), /99988|SECRET|https|ward\.invalid|token/);
+    A.labCheck.rememberFrame(labs, 'frame-timeout', url);
+    assert.ok(failed.get(labs).retry.includes('no-document'));
+    assert.equal(saved.size, 0);
 });
 
 test('sampling ignores sign-in, hidden and external frames', () => {

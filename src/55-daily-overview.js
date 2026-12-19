@@ -1,6 +1,6 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.7
+ * Version 0.18.0-dev.8
  *
  * All-patient ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.7';
+    const VERSION = '0.18.0-dev.8';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -523,6 +523,7 @@
 
     let roster = [];
     let boardDay = todayIso();
+    let boardWard = '';
     let refreshController = null;
 
     function syncPatients() {
@@ -617,6 +618,8 @@
             #${OVERLAY_ID} .do-sidebar{border-left:1px solid #d2dbe5;background:#f6f6f6;padding:12px;overflow:auto;display:grid;align-content:start;gap:10px}
             #${OVERLAY_ID} .do-stat{background:#fff;border:1px solid #d4dde7;border-radius:0;padding:12px;text-align:center}
             #${OVERLAY_ID} .do-stat strong{display:block;font-size:25px;color:#1769c2;margin-top:5px}
+            #${OVERLAY_ID} #do-retry-labs{margin-top:7px;font-size:12px}
+            #${OVERLAY_ID}[aria-busy] #do-retry-labs,#${OVERLAY_ID} #do-retry-labs[hidden]{display:none}
             #${OVERLAY_ID} .do-notes{background:#fff;border:1px solid #d4dde7;border-radius:0;padding:9px}
             #${OVERLAY_ID} .do-notes textarea{width:100%;min-height:190px;resize:vertical;margin-top:7px}
             #${OVERLAY_ID} .do-board-head>div:first-child,#${OVERLAY_ID} .do-cell:first-child{position:sticky;left:0;background:inherit;z-index:2;border-right:1px solid #888}
@@ -879,6 +882,7 @@
             sum + (patient.pending || []).filter(item => !item.done).length,
         0);
         overlay.querySelector('[data-stat="patients"]').textContent = String(currentData.length);
+        overlay.querySelector('[data-stat="labs"]').textContent = `${currentData.filter(hasLabs).length}/${currentData.length}`;
         overlay.querySelector('[data-stat="pending"]').textContent = String(pendingCount);
     }
 
@@ -1363,14 +1367,16 @@
 
     // The card's "Όλες" and "Νοσηλεία" links can both return the same
     // empty accordion. Use Care's separate laboratory screen for this bed.
-    function laboratoryUrl(patient, day) {
+    function laboratoryUrl(patient, day, stayOnly = false) {
         const [year, month, date] = day.split('-');
         const url = new URL('/modules/nursing/nursing-station-patient-laboratory.php', window.location.origin);
         const params = {
             lang: 'gr', rm: patient.room || '', bd: patient.bed || '', pn: patient.encounterNr,
             pyear: year, pmonth: month, pday: date,
-            tb: '99ccff', tt: '330066', bb: 'ffffff', d: '1',
-            station: 'ΟΡΘΟΠΑΙΔΙΚΗ', dept_nr: '81', ward_nr: getWardNumber()
+            tb: '99ccff', tt: '330066', bb: 'ffffff',
+            station: 'ΟΡΘΟΠΑΙΔΙΚΗ', ward_nr: getWardNumber(),
+            // The "Νοσηλεία" view omits the initial department and display flags.
+            ...(stayOnly ? { show_all_lab_exams: '0' } : { d: '1', dept_nr: '81' })
         };
         for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
         return url.href;
@@ -1401,72 +1407,99 @@
             && !doc.querySelector('[data-values],[data-subname]');
     }
 
-    // Some installations populate #lab_results after the document loads. Only
-    // for a verified but empty placeholder, let the same Care view finish in a
-    // temporary frame. No clicks, form submissions or replay of page-supplied URLs.
-    function renderedStayLabs(url, patient, from, day, signal) {
+    function emptyLabResult(doc, scoped) {
+        if (!scoped) return ['unknown-stay', 'Δεν επιβεβαιώθηκε το διάστημα νοσηλείας.'];
+        if (Object.keys(extractComparedLabs(doc)).length) {
+            return ['outside-stay', 'Δεν βρέθηκαν τιμές από την εισαγωγή έως σήμερα.'];
+        }
+        if (pendingLabTable(doc)) return ['empty-frame', 'Ο πίνακας εργαστηριακών παρέμεινε κενός.'];
+        if (laboratoryScope(doc) || doc.querySelector('[data-subname]')) {
+            return ['unreadable', 'Δεν βρέθηκαν αναγνώσιμες τιμές για τη νοσηλεία.'];
+        }
+        return ['missing-table', 'Δεν βρέθηκε πίνακας εργαστηριακών.'];
+    }
+
+    // Care can replace the whole lab container or fill it after window.load.
+    // Sample the current document on a fixed cadence, including at the deadline.
+    // Unrelated DOM mutations cannot postpone a sample. No form or click actions.
+    function renderedStayLabs({ url, encounterNr, from, day, labs }, signal) {
+        signal.throwIfAborted();
         const host = getDocument();
-        if (!host?.body || signal.aborted) return null;
         return new Promise(resolve => {
-            const frame = host.createElement('iframe');
-            frame.hidden = true;
-            frame.setAttribute('aria-hidden', 'true');
-            frame.setAttribute('sandbox', 'allow-same-origin allow-scripts');
-            frame.setAttribute('title', 'Ανάγνωση εργαστηριακών');
-            let observer, settle, done = false;
-            const timeout = setTimeout(() => finish(null), 6000);
-            const cancel = () => finish(null);
+            let frame, deadline, poll, finished = false, loaded = false;
+            const cancel = () => finish({ labs, labNotice: 'Η ανάγνωση διακόπηκε.' });
             function finish(result) {
-                if (done) return;
-                done = true;
-                clearTimeout(timeout);
-                clearTimeout(settle);
-                observer?.disconnect();
+                if (finished) return;
+                finished = true;
+                clearTimeout(deadline);
+                clearTimeout(poll);
                 signal.removeEventListener('abort', cancel);
-                frame.onload = frame.onerror = null;
-                frame.remove();
+                if (frame) {
+                    frame.onload = frame.onerror = null;
+                    frame.remove();
+                }
                 resolve(result);
             }
-            function verified() {
-                const doc = frame.contentDocument;
-                return !signal.aborted && getDocument() === host && doc?.URL === url
-                    && laboratoryMatches(doc, patient.encounterNr) ? doc : null;
+            function fail(reason, labNotice, live) {
+                if (finished) return;
+                A.labCheck?.rememberFrame?.(labs, reason, url, live);
+                finish({ labs, labNotice });
             }
-            function read() {
+            function read(final = false) {
+                if (finished) return;
+                if (signal.aborted) return cancel();
                 try {
-                    const doc = verified();
-                    if (!doc) return finish({ unverified: true });
-                    const labs = stayLabs(doc, from, day);
-                    if (labs && Object.keys(labs).length) finish({ labs });
-                } catch { finish(null); }
+                    const live = frame.contentDocument;
+                    if (!loaded && (!live || live.URL === 'about:blank' || live.readyState === 'loading')) {
+                        return fail('frame-timeout', 'Έληξε η αναμονή για τη σελίδα εργαστηριακών.');
+                    }
+                    if (getDocument() !== host || live?.URL !== url || !laboratoryMatches(live, encounterNr)) {
+                        return fail('unverified-view', 'Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.');
+                    }
+                    if (final || !pendingLabTable(live)) {
+                        const scoped = stayLabs(live, from, day);
+                        if (scoped && Object.keys(scoped).length) return finish({ labs: scoped, labNotice: '' });
+                        if (final) {
+                            const [reason, message] = emptyLabResult(live, scoped);
+                            return fail(reason, message, live);
+                        }
+                    }
+                    poll = setTimeout(read, 350);
+                } catch {
+                    fail('frame-read-error', 'Σφάλμα ανάγνωσης του πίνακα εργαστηριακών.');
+                }
             }
-            function changed() {
-                if (done) return;
-                clearTimeout(settle);
-                settle = setTimeout(read, 180);
-            }
-            frame.onload = () => {
-                try {
-                    const doc = verified();
-                    if (!doc || observer) return finish({ unverified: true });
-                    observer = new MutationObserver(changed);
-                    observer.observe(laboratoryScope(doc)?.parentElement || doc.body, {
-                        childList: true, subtree: true, characterData: true,
-                        attributes: true, attributeFilter: ['data-values', 'data-subname']
-                    });
-                    changed();
-                } catch { finish(null); }
-            };
-            frame.onerror = cancel;
-            signal.addEventListener('abort', cancel, { once: true });
             try {
+                frame = host.createElement('iframe');
+                // Give Care a real layout behind the overlay. A display:none frame
+                // can leave visibility-dependent loaders waiting indefinitely.
+                frame.setAttribute('style', 'display:block;position:fixed;top:0;left:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0');
+                frame.setAttribute('inert', '');
+                frame.setAttribute('tabindex', '-1');
+                frame.setAttribute('loading', 'eager');
+                frame.setAttribute('aria-hidden', 'true');
+                frame.setAttribute('sandbox', 'allow-same-origin allow-scripts');
+                frame.setAttribute('title', 'Ανάγνωση εργαστηριακών');
+                frame.onload = () => {
+                    if (finished) return;
+                    if (loaded) return fail('unverified-view', 'Άλλαξε η σελίδα εργαστηριακών.');
+                    loaded = true;
+                    clearTimeout(deadline);
+                    deadline = setTimeout(() => read(true), 8000);
+                    read();
+                };
+                frame.onerror = () => fail('frame-load-error', 'Δεν άνοιξε η σελίδα εργαστηριακών.');
+                signal.addEventListener('abort', cancel, { once: true });
+                deadline = setTimeout(() => read(true), 12000);
                 frame.src = url;
                 host.body.appendChild(frame);
-            } catch { finish(null); }
+            } catch {
+                fail('frame-load-error', 'Δεν άνοιξε η σελίδα εργαστηριακών.');
+            }
         });
     }
 
-    async function readPatientLabs(doc, patient, admission, day, signal) {
+    async function readPatientLabs(doc, patient, admission, day, signal, queue, stayOnly = false) {
         let url, other, phase = 'parse-chart';
         const unavailable = (labNotice, reason) => {
             const labs = {};
@@ -1483,7 +1516,7 @@
             if (labs && Object.keys(labs).length) return { labs, labNotice: '' };
 
             phase = 'fetch-view';
-            url = laboratoryUrl(patient, day);
+            url = laboratoryUrl(patient, day, stayOnly);
             const response = await readCare(url, signal);
             signal.throwIfAborted();
             if (!laboratoryMatches(response, patient.encounterNr)) {
@@ -1495,30 +1528,26 @@
             if (recovered && Object.keys(recovered).length) return { labs: recovered, labNotice: '' };
             if (pendingLabTable(other)) {
                 phase = 'render-view';
-                const rendered = await renderedStayLabs(url, patient, from, day, signal);
-                signal.throwIfAborted();
-                if (rendered?.labs) return { labs: rendered.labs, labNotice: '' };
-                if (rendered?.unverified) {
-                    return unavailable('Δεν επιβεβαιώθηκε η νοσηλεία στα εργαστηριακά.', 'unverified-view');
+                const pending = unavailable('Σε αναμονή για τον πίνακα εργαστηριακών…', phase);
+                const task = { url, encounterNr: patient.encounterNr, from, day, labs: pending.labs };
+                // Queue only the verified route and date bounds, never a document.
+                if (queue) {
+                    queue.push(task);
+                    return pending;
                 }
-                return unavailable('Δεν φορτώθηκαν τιμές στον πίνακα εργαστηριακών.', phase);
+                const rendered = await renderedStayLabs(task, signal);
+                signal.throwIfAborted();
+                return rendered;
             }
-            if (!recovered) {
-                return unavailable('Δεν επιβεβαιώθηκε το διάστημα νοσηλείας.', 'unknown-stay');
-            }
-            if (Object.keys(extractComparedLabs(other)).length) {
-                return unavailable('Δεν βρέθηκαν τιμές από την εισαγωγή έως σήμερα.', 'outside-stay');
-            }
-            const hasTable = laboratoryScope(other) || other.querySelector('[data-subname]');
-            return unavailable(hasTable ? 'Δεν βρέθηκαν αναγνώσιμες τιμές για τη νοσηλεία.'
-                : 'Δεν βρέθηκε πίνακας εργαστηριακών.', hasTable ? 'unreadable' : 'missing-table');
+            const [reason, message] = emptyLabResult(other, recovered);
+            return unavailable(message, reason);
         } catch {
             signal.throwIfAborted();
             return unavailable('Αποτυχία ανάγνωσης εργαστηριακών.', phase);
         }
     }
 
-    async function fetchPatientSnapshot(patient, signal, day) {
+    async function fetchPatientSnapshot(patient, signal, day, queue) {
         const { encounterNr, plan } = patient;
         const [info, nursing] = await Promise.allSettled([
             readCare(patientInfoUrl(patient), signal),
@@ -1547,7 +1576,7 @@
         const act = doc ? actExecution(doc, admissionDate, day) : { executionDate: '', linked: false };
         signal.throwIfAborted();
 
-        const labData = await readPatientLabs(doc, patient, admissionDate, day, signal);
+        const labData = await readPatientLabs(doc, patient, admissionDate, day, signal, queue);
         signal.throwIfAborted();
         const problems = [];
         if (!doc) problems.push('Χωρίς καρτέλα');
@@ -1584,70 +1613,146 @@
         overlay?.remove();
     }
 
-    async function refreshFromCare() {
+    function hasLabs(data) {
+        return !data.labNotice && Object.keys(data.labs || {}).length > 0;
+    }
+
+    // Only one Care page may be running its lab scripts at a time. The quick
+    // chart/ward reads have finished, so slow tables do not hold back the roster.
+    async function readQueuedLabs(queue, signal, apply) {
+        for (const task of queue) {
+            signal.throwIfAborted();
+            let result;
+            try {
+                result = await renderedStayLabs(task, signal);
+            } catch {
+                result = { labs: task.labs, labNotice: 'Σφάλμα ανάγνωσης του πίνακα εργαστηριακών.' };
+            }
+            signal.throwIfAborted();
+            apply(task, result);
+        }
+    }
+
+    function missingLabPatients(patients, day) {
+        // A retry is local to this open board. A new admission, bed change or
+        // change of day needs a new board snapshot before any rows can be reused.
+        if (day !== boardDay || patients.length !== roster.length || patients.some(p => {
+            const old = state.patients[p.encounterNr];
+            return !roster.includes(p.encounterNr) || !old || old.room !== p.room || old.bed !== p.bed;
+        })) return null;
+        return patients.filter(p => !hasLabs(state.patients[p.encounterNr]));
+    }
+
+    async function refreshFromCare(mode) {
         const doc = getDocument();
         const overlay = doc?.getElementById(OVERLAY_ID);
         if (!overlay || refreshController) return;
+        const retry = mode === 'missing-labs';
         const controller = new AbortController();
         const { signal } = controller;
         refreshController = controller;
         const status = overlay.querySelector('.do-status');
         const refresh = overlay.querySelector('#do-refresh');
+        const missing = overlay.querySelector('#do-retry-labs');
         const print = overlay.querySelector('#do-print');
         let finished = false;
-        refresh.disabled = print.disabled = true;
+        refresh.disabled = missing.disabled = print.disabled = true;
         overlay.setAttribute('aria-busy', 'true');
         try {
-            boardDay = todayIso();
-            const patients = syncPatients();
-            render(overlay);
-            if (!patients.length) {
+            const day = todayIso();
+            const ward = getWardNumber();
+            const queue = [];
+            let patients;
+            if (retry) {
+                patients = missingLabPatients(currentPatients(), day);
+                if (!patients || ward !== boardWard) {
+                    status.textContent = 'Άλλαξε η ημέρα ή το πλάνο. Πάτησε «Ενημέρωση από Care».';
+                    return;
+                }
+            } else {
+                boardDay = day;
+                boardWard = ward;
+                patients = syncPatients();
+                render(overlay);
+            }
+            if (!roster.length) {
                 saveState();
                 status.textContent = 'Δεν βρέθηκαν ασθενείς.';
                 return;
             }
+            const active = () => {
+                if (signal.aborted) return false;
+                if (getDocument() === doc && doc.getElementById(OVERLAY_ID) === overlay
+                    && ward === getWardNumber() && day === todayIso()) return true;
+                controller.abort();
+                status.textContent = 'Άλλαξε η σελίδα ή η ημέρα. Πάτησε «Ενημέρωση από Care».';
+                return false;
+            };
+            function show(key, result) {
+                const data = state.patients[key];
+                Object.assign(data, result);
+                if (!retry) Object.assign(data, surgerySummary(data, day));
+                const row = overlay.querySelector(`[data-pn="${key}"]`);
+                if (row) updateSummary(row, data);
+                updateStats();
+            }
             let completed = 0;
-            let failed = 0;
-            let partial = 0;
-            status.textContent = `Ανάγνωση Care 0/${patients.length}…`;
-            await runWithConcurrency(patients, 3, async patient => {
-                if (signal.aborted) return;
+            const label = retry ? 'Επανάληψη εργαστηριακών' : 'Ανάγνωση Care';
+            status.textContent = `${label} 0/${patients.length}…`;
+            await runWithConcurrency(patients, 2, async patient => {
+                if (!active()) return;
+                const key = patient.encounterNr;
                 let snapshot;
                 try {
-                    snapshot = await fetchPatientSnapshot(patient, signal, boardDay);
+                    if (retry) {
+                        const chart = await readCare(patientInfoUrl(patient), signal);
+                        const admission = state.patients[key].admissionDate;
+                        snapshot = await readPatientLabs(chart, patient, admission, day, signal, queue, true);
+                    } else {
+                        snapshot = await fetchPatientSnapshot(patient, signal, day, queue);
+                    }
                 } catch {
-                    snapshot = { warning: 'Αποτυχία ανάγνωσης Care', labNotice: 'Δεν φορτώθηκε η καρτέλα.', fetchedAt: '' };
+                    snapshot = { labs: {}, labNotice: 'Δεν φορτώθηκε η καρτέλα.' };
+                    if (!retry) Object.assign(snapshot, { warning: 'Αποτυχία ανάγνωσης Care', fetchedAt: '' });
                 }
-                if (signal.aborted || getDocument() !== doc || doc.getElementById(OVERLAY_ID) !== overlay) {
-                    controller.abort();
-                    return;
-                }
-                const data = state.patients[patient.encounterNr];
-                Object.assign(data, snapshot);
-                Object.assign(data, surgerySummary(data, boardDay));
-                if (!data.fetchedAt) failed++;
-                else if (data.warning || data.labNotice) partial++;
-                const row = overlay.querySelector(`[data-pn="${patient.encounterNr}"]`);
-                if (row) updateSummary(row, data);
-                status.textContent = `Ανάγνωση Care ${++completed}/${patients.length}…`;
+                if (!active()) return;
+                show(key, snapshot);
+                status.textContent = `${label} ${++completed}/${patients.length}…`;
             });
-            if (signal.aborted) return;
+            if (!active()) return;
+            let resolved = 0;
+            if (queue.length) status.textContent = `Ανάγνωση πινάκων 0/${queue.length}…`;
+            await readQueuedLabs(queue, signal, (task, result) => {
+                if (!active()) return;
+                const current = state.patients[task.encounterNr];
+                if (current?.labs === task.labs && current.encounterNr === task.encounterNr) {
+                    show(task.encounterNr, result);
+                }
+                status.textContent = `Ανάγνωση πινάκων ${++resolved}/${queue.length}…`;
+            });
+            if (!active()) return;
             saveState();
             finished = true;
+            const rows = currentPatientData();
+            const failed = rows.filter(p => !p.fetchedAt).length;
+            const partial = rows.filter(p => p.fetchedAt && (p.warning || p.labNotice)).length;
             const time = new Date().toLocaleTimeString('el-GR', { timeZone: 'Europe/Athens', hour: '2-digit', minute: '2-digit' });
             status.textContent = [
-                `${time} · Ενημέρωση ${completed - failed - partial}/${patients.length}`,
+                `${time} · ${retry ? 'Επανάληψη' : 'Ενημέρωση'} · Εργαστηριακά ${rows.filter(hasLabs).length}/${rows.length}`,
                 partial ? `Ελλιπή στοιχεία ${partial}` : '',
                 failed ? `Αποτυχίες ${failed}` : ''
             ].filter(Boolean).join(' · ');
         } catch {
             if (!signal.aborted) status.textContent = 'Η ενημέρωση διακόπηκε. Δοκίμασε ξανά.';
+            controller.abort();
         } finally {
             if (refreshController === controller) {
                 refreshController = null;
                 overlay.removeAttribute('aria-busy');
                 refresh.disabled = false;
                 print.disabled = !finished;
+                missing.disabled = !finished;
+                missing.hidden = !finished || currentPatientData().every(hasLabs);
             }
         }
     }
@@ -1775,6 +1880,11 @@
                 <aside class="do-sidebar">
                     <div class="do-stat"><span>Ημερομηνία επισκόπησης</span><strong data-board-day style="font-size:17px"></strong><div data-weekday></div></div>
                     <div class="do-stat"><span>Συνολικοί ασθενείς</span><strong data-stat="patients">0</strong></div>
+                    <div class="do-stat">
+                        <span>Ασθενείς με τιμές εργαστηρίων</span><strong data-stat="labs">0/0</strong>
+                        <button type="button" class="do-secondary" id="do-retry-labs" hidden
+                            title="Νέα ανάγνωση μόνο για τις κενές γραμμές, από την προβολή Νοσηλεία">Επανάληψη κενών</button>
+                    </div>
                     <div class="do-stat"><span>Εκκρεμότητες</span><strong data-stat="pending">0</strong></div>
                     <div class="do-notes"><b>Σημειώσεις ημέρας</b><textarea placeholder="Στρογγυλή, χειρουργεία, φυσικοθεραπείες..."></textarea><div class="do-muted" style="margin-top:5px">Αποθηκεύονται τοπικά ανά ημερομηνία.</div></div>
                 </aside>
@@ -1791,6 +1901,7 @@
             if (current && A.labCheck.start(current.labs, doc)) closeOverview(overlay);
         });
         overlay.querySelector('#do-refresh').onclick = refreshFromCare;
+        overlay.querySelector('#do-retry-labs').onclick = () => refreshFromCare('missing-labs');
         overlay.querySelector('#do-print').onclick = printOverview;
         overlay.querySelector('.do-notes textarea').oninput = event => {
             state.dailyNotes[boardDay] = event.target.value;

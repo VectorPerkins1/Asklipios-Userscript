@@ -40,7 +40,8 @@
         'label-variant', 'replaced-chars', 'date-cell', 'row-width-mismatch', 'spanned-columns',
         'parse-chart', 'choose-view', 'fetch-view', 'parse-view', 'unverified-chart',
         'unverified-view', 'unreadable', 'missing-table', 'no-trace',
-        'render-view', 'unknown-stay', 'outside-stay'
+        'render-view', 'unknown-stay', 'outside-stay', 'empty-frame',
+        'frame-timeout', 'frame-load-error', 'frame-read-error'
     ]);
     const clean = list => [...new Set((Array.isArray(list) ? list : []).filter(s => vocabulary.has(s)))];
     function route(raw) {
@@ -118,6 +119,14 @@
             chart: describe(doc),
             retry: fallback ? clean([...route(fallback), ...describe(secondDoc)]) : []
         });
+    }
+
+    function rememberFrame(labs, reason, url, live) {
+        const trace = failed.get(labs);
+        if (!trace) return;
+        // Inspect only a verified final view, before its temporary frame is removed.
+        trace.outcome = clean([reason])[0] || 'no-trace';
+        trace.retry = clean(['frame', ...route(url), ...describe(live)]);
     }
 
     function report(data) {
@@ -302,8 +311,8 @@
         return false;
     }
 
-    A.labCheck = { remember, start };
-    A.modules.labCheck = { loaded:true, version:'0.18.0-dev.7' };
+    A.labCheck = { remember, rememberFrame, start };
+    A.modules.labCheck = { loaded:true, version:'0.18.0-dev.8' };
     window.addEventListener('focus', () => sync());
     window.addEventListener('pageshow', () => sync());
     sync();

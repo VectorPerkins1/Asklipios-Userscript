@@ -15,7 +15,8 @@ function load(runtime = {}, globals = {}) {
         postoperativeLabel, nursingDetails, demographics, patientLink, currentPatients, documentMatches,
         actExecution, surgerySummary, latestInStay, targetForLabElement, extractComparedLabs, labsHtml,
         parseLabSeries, labTrend, labComparisonText, fetchPatientSnapshot, syncPatients, currentPatientData,
-        readPatientLabs, laboratoryUrl, summaryCells, printablePatientRow, surgeryCodes };`;
+        readPatientLabs, laboratoryUrl, summaryCells, printablePatientRow, surgeryCodes,
+        readQueuedLabs, missingLabPatients };`;
     vm.runInNewContext(source.replace('    A.dailyOverview = {', exports + ' A.dailyOverview = {'), {
         window, console: { log() {}, warn() {} }, URL, AbortController, AbortSignal, ...globals
     });
@@ -512,12 +513,11 @@ test('unverified responses and outages cannot reuse another result or hide chart
     assert.equal(fail.calls.length, 1);
 });
 
-function deferredLab() {
+function deferredLab(autoLoad = true) {
     const placeholder = { querySelectorAll: () => [], querySelector: () => null };
     const pending = labDoc({ block: placeholder });
     const clock = new Map();
     const frames = [];
-    let notify, disconnected = 0;
     const host = {
         createElement(tag) {
             assert.equal(tag, 'iframe');
@@ -526,15 +526,10 @@ function deferredLab() {
         body: { appendChild(frame) {
             frames.push(frame);
             frame.contentDocument = { ...pending, URL: frame.src };
-            frame.onload();
+            if (autoLoad) frame.onload();
         } }
     };
     const instance = recovery(pending, from, { getNursingFrame: () => ({document: host}) }, {
-        MutationObserver: class {
-            constructor(fn) { notify = fn; }
-            observe() {}
-            disconnect() { disconnected++; }
-        },
         setTimeout(fn, delay) { clock.set(delay, fn); return delay; },
         clearTimeout(key) { clock.delete(key); }
     });
@@ -542,17 +537,17 @@ function deferredLab() {
     const result = instance.run(labDoc(), controller.signal);
     return {
         frames, result, controller, clock,
-        update(extra = {}) {
+        update(extra = {}, delay = 350) {
             const frame = frames[0];
             frame.contentDocument = { URL: frame.src, ...labDoc({
                 rows: [['HGB', "[['2026-04-04',12],['2026-04-01',18]]"]], ...extra
             }), ...extra };
-            notify();
-            clock.get(180)();
+            clock.get(delay)();
         },
         checkCleanup() {
             assert.equal(frames[0].removed, true);
-            assert.equal(disconnected, 1);
+            assert.equal(frames[0].onload, null);
+            assert.equal(frames[0].onerror, null);
             assert.equal(clock.size, 0);
         }
     };
@@ -564,6 +559,13 @@ test('a late laboratory table uses the same URL, date window and encounter, then
     const [frame] = session.frames;
     assert.equal(frame.src, board.laboratoryUrl(patient, day));
     assert.equal(frame.sandbox, 'allow-same-origin allow-scripts');
+    assert.equal(frame.hidden, undefined);
+    assert.match(frame.style, /display:block/);
+    assert.equal(frame.loading, 'eager');
+    assert.equal(frame.inert, '');
+    assert.equal(session.clock.has(12000), false);
+    // Neither the old wrapper nor a DOM observer needs to survive the replacement.
+    session.clock.get(350)();
     session.update();
     const { labs, labNotice } = await session.result;
     assert.equal(board.labComparisonText(labs.Hgb), '12');
@@ -587,12 +589,127 @@ test('reject a changed patient, ward or navigation while waiting for results', a
 test('expiry and cancellation of a pending table release all resources', async () => {
     const expired = deferredLab();
     await new Promise(resolve => setImmediate(resolve));
-    expired.clock.get(6000)();
-    assert.equal(Object.keys((await expired.result).labs).length, 0);
+    expired.clock.get(8000)();
+    const empty = await expired.result;
+    assert.equal(Object.keys(empty.labs).length, 0);
+    assert.match(empty.labNotice, /παρέμεινε κενός/);
     expired.checkCleanup();
     const closed = deferredLab();
     await new Promise(resolve => setImmediate(resolve));
     closed.controller.abort();
     await assert.rejects(closed.result, { name: 'AbortError' });
     closed.checkCleanup();
+});
+
+test('slow page and delayed table have independent deadlines and a final read', async () => {
+    const slow = deferredLab(false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([...slow.clock.keys()], [12000]);
+    slow.frames[0].onload();
+    assert.ok(slow.clock.has(8000));
+    assert.ok(!slow.clock.has(12000));
+    slow.update({}, 8000);
+    assert.equal((await slow.result).labs.Hgb.latest.value, '12');
+    slow.checkCleanup();
+    const timeout = deferredLab(false);
+    await new Promise(resolve => setImmediate(resolve));
+    timeout.frames[0].contentDocument = { URL: 'about:blank' };
+    timeout.clock.get(12000)();
+    assert.match((await timeout.result).labNotice, /αναμονή για τη σελίδα/);
+    timeout.checkCleanup();
+});
+
+test('the last verified live document distinguishes history, an unreadable table and a failed page', async () => {
+    const old = deferredLab();
+    await new Promise(resolve => setImmediate(resolve));
+    old.update({rows: [['HGB', "[['2026-04-01',22]]"]]}, 8000);
+    const value = await old.result;
+    assert.equal(Object.keys(value.labs).length, 0);
+    assert.match(value.labNotice, /από την εισαγωγή/);
+    old.checkCleanup();
+    const unknown = deferredLab();
+    await new Promise(resolve => setImmediate(resolve));
+    unknown.update({rows: [], block: {querySelector: () => ({}), querySelectorAll: () => []}}, 8000);
+    assert.match((await unknown.result).labNotice, /αναγνώσιμες/);
+    unknown.checkCleanup();
+    const error = deferredLab(false);
+    await new Promise(resolve => setImmediate(resolve));
+    error.frames[0].onerror();
+    assert.match((await error.result).labNotice, /Δεν άνοιξε/);
+    error.checkCleanup();
+});
+
+test('queue frames one by one across multiple stays, continue past navigation and never mix results', async () => {
+    const seen = [], assigned = [], timers = new Map();
+    let liveCount = 0, peak = 0;
+    const host = {
+        createElement() {
+            return { setAttribute() {}, remove() { liveCount--; } };
+        },
+        body: { appendChild(frame) {
+            liveCount++;
+            peak = Math.max(peak, liveCount);
+            const pn = new URL(frame.src).searchParams.get('pn');
+            seen.push(pn);
+            frame.contentDocument = {URL: frame.src, ...labDoc({
+                id: pn === '13' ? '12' : pn,
+                rows: [['PLT', `[['2026-04-04',${pn}],['2026-04-01',9]]`]]
+            })};
+            setImmediate(() => frame.onload());
+        } }
+    };
+    const { readQueuedLabs } = load({getNursingFrame: () => ({document: host})}, {
+        setTimeout(fn, delay) { timers.set(delay, fn); return delay; },
+        clearTimeout(key) { timers.delete(key); }
+    });
+    const tasks = ['12', '13', '14', '15'].map(encounterNr => ({
+        encounterNr, url: board.laboratoryUrl({...patient, encounterNr}, day), day, from, labs: {}
+    }));
+    await readQueuedLabs(tasks, new AbortController().signal, (task, result) => {
+        assigned.push([task.encounterNr, result.labs.PLTs?.latest.value]);
+        assert.equal(result.labs.PLTs?.previous || null, null);
+        assert.equal(liveCount, 0);
+    });
+    assert.equal(peak, 1);
+    assert.equal(timers.size, 0);
+    assert.deepEqual(seen, ['12','13','14','15']);
+    assert.deepEqual(assigned, [['12','12'],['13',undefined],['14','14'],['15','15']]);
+});
+
+test('a pending chart can be queued without a live document or a second patient request', async () => {
+    const pending = labDoc({ block: { querySelectorAll: () => [], querySelector: () => null } });
+    const queue = [], calls = [];
+    const { readPatientLabs } = load({}, {
+        fetch: async url => { calls.push(url); return {ok:true, text:async () => ''}; },
+        DOMParser: class { parseFromString() { return pending; } }
+    });
+    const data = await readPatientLabs(labDoc(), patient, from, day, new AbortController().signal, queue, true);
+    assert.equal(calls.length, 1);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].labs, data.labs);
+    assert.deepEqual(Object.keys(queue[0]).sort(), ['day','encounterNr','from','labs','url']);
+    const url = new URL(calls[0]);
+    assert.equal(url.pathname, labPath);
+    assert.equal(url.searchParams.get('pn'), '12');
+    assert.equal(url.searchParams.get('ward_nr'), '57');
+    assert.equal(url.searchParams.get('show_all_lab_exams'), '0');
+    assert.equal(url.searchParams.has('dept_nr'), false);
+    assert.equal(url.searchParams.has('d'), false);
+});
+
+test('two scattered successes stay intact, missing-only retries reject changed days and beds', () => {
+    const patients = ['11','12','13','14','15','16','17'].map((encounterNr, i) => ({
+        encounterNr, bed: String(i+1), room: '101'
+    }));
+    const mod = load({ getAllPatients: () => patients });
+    mod.syncPatients();
+    const rows = mod.currentPatientData();
+    for (const i of [1,5]) Object.assign(rows[i], { labs: { Hgb: {latest: {value:'12'}} }, labNotice:'' });
+    const missing = mod.missingLabPatients(mod.currentPatients(), mod.todayIso());
+    assert.deepEqual(Array.from(missing, p => p.encounterNr), ['11','13','14','15','17']);
+    assert.equal(mod.missingLabPatients(mod.currentPatients(), '2000-01-01'), null);
+    patients[1].bed = '8';
+    assert.equal(mod.missingLabPatients(mod.currentPatients(), mod.todayIso()), null);
+    patients.pop();
+    assert.equal(mod.missingLabPatients(mod.currentPatients(), mod.todayIso()), null);
 });
