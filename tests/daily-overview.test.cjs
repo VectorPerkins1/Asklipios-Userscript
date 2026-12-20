@@ -88,6 +88,77 @@ test('one board row per encounter, without adopting adjacent names or stale cach
     assert.equal(patients[1].pending[0].text, 'keep');
 });
 
+// Minimal plan fixtures. The name and diagnosis occupy different cells.
+function planRow({ hint, attribute = 'title', badge = '', diagnosis = '', markers = 1 } = {}) {
+    const icon = { textContent: '', matches: () => true,
+        getAttribute: key => key === attribute ? hint : null };
+    const title = { textContent: 'DEMO TEST ' + badge, querySelector: () => icon };
+    const note = { textContent: diagnosis, querySelector: () => null };
+    return {
+        textContent: title.textContent + ' ' + diagnosis,
+        querySelectorAll(selector) {
+            if (selector.startsWith('[id^')) return Array(markers).fill({});
+            if (selector.includes('[aria-label]')) return [icon];
+            if (selector === 'td,th') return [title, note];
+            return [];
+        }
+    };
+}
+
+function overviewWithPlan(rows, saved = {}) {
+    const patients = Object.keys(rows).map(encounterNr => ({ encounterNr, name: 'DEMO TEST' }));
+    const document = { getElementById(id) {
+        const row = rows[id.replace(/^tdMiniColorBars/, '')];
+        return row && { closest: () => row };
+    } };
+    return load({ getAllPatients: () => patients, getNursingFrame: () => ({ document }) },
+        { GM_getValue: () => ({ patients: saved }) });
+}
+
+test('only Internal Medicine hosting markers suppress an encounter in the overview', () => {
+    const data = overviewWithPlan({
+        11: planRow({ hint: 'Φιλοξενία ασθενή από Παθολογική' }),
+        12: planRow({ hint: 'Φιλοξενία ασθενή από Καρδιολογική' }),
+        13: planRow({ attribute: 'data-original-title', hint: 'ΦΙΛΟΞΕΝΙΑ ΑΣΘΕΝΟΥΣ ΑΠΟ: (ΠΑΘΟΛΟΓΙΚΗ)' }),
+        14: planRow({ diagnosis: 'Παθολογικό κάταγμα — εκτίμηση (Παθολογική)' }),
+        15: planRow({ badge: '( Παθολογική\u00a0)' }),
+        16: planRow({ hint: 'Παθολογική εκτίμηση' }),
+        17: planRow({ attribute: 'onmouseover', hint: "showHint('Φιλοξενία ασθενή από <b>ΠΑΘΟΛΟΓΙΚΗ</b>')" }),
+        18: planRow({ hint: 'Φιλοξενία ασθενή από Παθολογική', markers: 2 }),
+        19: null,
+        20: planRow({ attribute: 'alt', hint: '(ΠΑΘΟΛΟΓΙΚΗ)' }),
+        21: planRow({ hint: 'Φιλοξενία ασθενή από Χειρουργική', badge: '(ΠΑΘΟΛΟΓΙΚΗ)' }),
+        22: planRow({ attribute: 'aria-label', hint: 'Φιλοξενία ασθενή από την Παθολογική Κλινική' })
+    });
+    const visible = ['12', '14', '16', '18', '19', '21'];
+    assert.deepEqual(Array.from(data.syncPatients(), p => p.encounterNr), visible);
+    assert.deepEqual(Array.from(data.currentPatientData(), p => p.encounterNr), visible);
+    assert.deepEqual(Array.from(data.missingLabPatients(data.currentPatients(), data.todayIso()), p => p.encounterNr), visible);
+    assert.deepEqual(Object.keys(data.api.getState().patients), visible);
+    assert.equal(data.app.runtime.getAllPatients().length, 12);
+});
+
+test('a hidden stay is still present for retention and can return with its notes', () => {
+    const rows = { 11: planRow({ badge: '(ΠΑΘΟΛΟΓΙΚΗ)' }) };
+    const expired = '2000-01-01T10:00:00Z';
+    const data = overviewWithPlan(rows, {
+        11: { lastSeenAt: expired, pending: [{ text: 'keep' }] },
+        12: { lastSeenAt: expired }
+    });
+    assert.equal(data.syncPatients().length, 0);
+    assert.equal(data.currentPatientData().length, 0);
+    const saved = data.api.cleanup().patients;
+    assert.equal(saved[12], undefined);
+    assert.notEqual(saved[11].lastSeenAt, expired);
+    rows[11] = planRow();
+    assert.equal(data.missingLabPatients(data.currentPatients(), data.todayIso()), null);
+    data.syncPatients();
+    assert.equal(data.currentPatientData()[0].pending[0].text, 'keep');
+    rows[11] = planRow({ hint: 'Φιλοξενία ασθενή από Παθολογική' });
+    data.syncPatients();
+    assert.equal(data.currentPatientData().length, 0);
+});
+
 test('admission links are same-origin and have an exact, unambiguous number', () => {
     const path = '/modules/registration_admission/aufnahme_pass.php';
     const root = { querySelectorAll: () => [

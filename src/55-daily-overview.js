@@ -1,8 +1,8 @@
 /*
  * Asklipios — Daily Ward Overview
- * Version 0.18.0-dev.9
+ * Version 0.18.0-dev.10
  *
- * All-patient ward board with live Care data, persistent per-patient notes,
+ * Ward board with live Care data, persistent per-patient notes,
  * automatic 48-hour cleanup after a patient disappears from the ward plan,
  * two-point laboratory comparisons, reliable age fallback, and compact portrait-A4 printing.
  */
@@ -19,7 +19,7 @@
 
     A.modules = A.modules || {};
 
-    const VERSION = '0.18.0-dev.9';
+    const VERSION = '0.18.0-dev.10';
     const OVERLAY_ID = 'asklipios-daily-overview';
     const STYLE_ID = 'asklipios-daily-overview-style';
     const STORAGE_KEY = 'asklipios.daily-overview.patient-data.v4';
@@ -389,11 +389,49 @@
 
     function planRowForEncounter(encounterNr) {
         const doc = getDocument();
-        return doc?.getElementById(`tdMiniColorBars${encounterNr}`)?.closest('tr') || null;
+        const row = doc?.getElementById(`tdMiniColorBars${encounterNr}`)?.closest('tr');
+        return row?.querySelectorAll('[id^="tdMiniColorBars"]').length === 1 ? row : null;
     }
 
     function compactText(node) {
         return String(node?.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+
+    // The hosting badge belongs to one encounter. Never classify by diagnosis,
+    // the attending's specialty, a previous visit, or text in adjacent rows.
+    const HOST_ATTRIBUTES = ['title', 'alt', 'aria-label', 'data-title', 'data-original-title',
+        'data-bs-original-title', 'data-bs-title', 'data-tooltip', 'onmouseover'];
+    const HOST_SELECTOR = HOST_ATTRIBUTES.map(key => '[' + key + ']').join(',');
+    const HOST_DEPARTMENT = /(?:^| )ΦΙΛΟΞΕΝΙΑ (?:ΤΟΥ |ΤΗΣ )?ΑΣΘΕΝ(?:Η|ΟΥΣ) ΑΠΟ (?:ΤΗΝ? |ΤΟ )?(?:ΚΛΙΝΙΚΗ |ΤΜΗΜΑ )?(?:[ΑΒΓ] )?(\p{L}+)/u;
+    const MEDICINE_BADGE = '(ΠΑΘΟΛΟΓΙΚΗ)';
+    const ICON = 'img,svg,i,[role="img"]';
+
+    function hostedByInternalMedicine(row, name) {
+        if (!row) return false;
+        let iconBadge = false;
+        for (const element of [row, ...row.querySelectorAll(HOST_SELECTOR)]) {
+            for (const key of HOST_ATTRIBUTES) {
+                const raw = element.getAttribute?.(key);
+                if (!raw) continue;
+                const hint = normalizeText(raw.replace(/<[^>]*>|&nbsp;/gi, ' '));
+                const host = HOST_DEPARTMENT.exec(hint.replace(/[^\p{L}\d]+/gu, ' '));
+                if (host) return /^ΠΑΘΟΛΟΓΙΚΗΣ?$/.test(host[1]);
+                if (hint.replace(/\s/g, '') === MEDICINE_BADGE && element.matches(ICON)) iconBadge = true;
+            }
+        }
+        if (iconBadge) return true;
+
+        // Some Care tooltips are populated only on hover. Require the exact
+        // parenthesized label next to the name or on a stand-alone icon.
+        const patientName = normalizeText(name).replace(/\s/g, '').replace(MEDICINE_BADGE, '');
+        for (const cell of row.querySelectorAll('td,th')) {
+            const text = normalizeText(cell.textContent).replace(/\s/g, '');
+            if (!text.includes(MEDICINE_BADGE)) continue;
+            if (text === MEDICINE_BADGE && cell.querySelector(ICON)) return true;
+            if (patientName && (text.includes(patientName + MEDICINE_BADGE)
+                || text.includes(MEDICINE_BADGE + patientName))) return true;
+        }
+        return false;
     }
 
     // Only the value belonging to a recognised label, never a neighbouring row,
@@ -455,9 +493,8 @@
         return patientLink(root, '/modules/registration_admission/aufnahme_pass.php', 'fwd_nr', encounterNr);
     }
 
-    function planMetadata(encounterNr, name) {
-        const row = planRowForEncounter(encounterNr);
-        if (!row || row.querySelectorAll('[id^="tdMiniColorBars"]').length !== 1) return {};
+    function planMetadata(row, encounterNr, name) {
+        if (!row) return {};
         const tagged = [...row.querySelectorAll('[title]')].map(el => ({
             title: normalizeText(el.getAttribute('title')),
             text: compactText(el)
@@ -485,13 +522,24 @@
         return /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
     }
 
-    function currentPatients() {
+    function wardPatients() {
         const unique = new Map();
         for (const patient of A.runtime.getAllPatients?.() || []) {
             const encounterNr = String(patient.encounterNr ?? '').trim();
             if (!validEncounter(encounterNr) || unique.has(encounterNr)) continue;
-            const plan = planMetadata(encounterNr, String(patient.name || patient.patientName || '').trim());
-            unique.set(encounterNr, {
+            unique.set(encounterNr, patient);
+        }
+        return unique;
+    }
+
+    function currentPatients(ward = wardPatients()) {
+        const visible = [];
+        for (const [encounterNr, patient] of ward) {
+            const row = planRowForEncounter(encounterNr);
+            const name = String(patient.name || patient.patientName || '').trim();
+            if (hostedByInternalMedicine(row, name)) continue;
+            const plan = planMetadata(row, encounterNr, name);
+            visible.push({
                 encounterNr,
                 room: String(patient.room || ''),
                 bed: String(patient.bed || ''),
@@ -499,13 +547,18 @@
                 plan
             });
         }
-        return [...unique.values()];
+        return visible;
     }
 
-    function cleanupMissingPatients(currentIds) {
+    // The 48-hour retention clock follows ward presence, not board visibility.
+    function trackWardPresence(ward) {
         const now = Date.now();
+        const seenAt = new Date(now).toISOString();
         Object.entries(state.patients).forEach(([key, patient]) => {
-            if (currentIds.has(key)) return;
+            if (ward.has(key)) {
+                patient.lastSeenAt = seenAt;
+                return;
+            }
             const lastSeen = new Date(patient.lastSeenAt || 0).getTime();
             if (!lastSeen || now - lastSeen > MISSING_PATIENT_TTL_MS) {
                 delete state.patients[key];
@@ -527,15 +580,15 @@
     let refreshController = null;
 
     function syncPatients() {
-        const patients = currentPatients();
-        const seenAt = nowIso();
+        const ward = wardPatients();
+        const patients = currentPatients(ward);
         for (const patient of patients) {
             const { encounterNr, room, bed, name, plan } = patient;
             const data = state.patients[encounterNr] ||= normalizePatientData({ encounterNr });
             // Keep the object bound to the row and its local notes. Never reuse
             // values guessed by a previous version or another refresh.
             Object.assign(data, {
-                encounterNr, room, bed, name, lastSeenAt: seenAt,
+                encounterNr, room, bed, name,
                 ...demographics([{ ...plan, source: 'Πλάνο κλινικής' }], boardDay),
                 incident: plan.incident || '', doctor: plan.doctor || '',
                 executionDate: '', labs: {}, labNotice: 'Ανάγνωση αποτελεσμάτων…', fetchedAt: '', warning: ''
@@ -543,7 +596,7 @@
             Object.assign(data, surgerySummary(data, boardDay));
         }
         roster = patients.map(patient => patient.encounterNr);
-        cleanupMissingPatients(new Set(roster));
+        trackWardPresence(ward);
         cleanupOldDailyNotes();
         return patients;
     }
@@ -984,7 +1037,8 @@
         const body = overlay.querySelector('.do-board-body');
         const byId = new Map([...body.querySelectorAll('.do-patient-row')].map(row => [row.dataset.pn, row]));
         if (!roster.length) {
-            body.innerHTML = '<div style="padding:35px;text-align:center;">Δεν βρέθηκαν ασθενείς στον θάλαμο.</div>';
+            body.innerHTML = '<div style="padding:35px;text-align:center;">Δεν υπάρχουν ασθενείς προς εμφάνιση.</div>';
+            overlay.querySelector('[data-ward-status]').textContent = '';
         } else {
             const rows = roster.map(key => {
                 const data = state.patients[key];
@@ -1775,7 +1829,7 @@
             }
             if (!roster.length) {
                 saveState();
-                status.textContent = 'Δεν βρέθηκαν ασθενείς.';
+                status.textContent = '';
                 return;
             }
             const active = () => {
@@ -2040,7 +2094,7 @@
         recordSurgeryDate,
         getState: () => clone(state),
         cleanup: () => {
-            cleanupMissingPatients(new Set(currentPatients().map(patient => patient.encounterNr)));
+            trackWardPresence(wardPatients());
             cleanupOldDailyNotes();
             saveState();
             return clone(state);

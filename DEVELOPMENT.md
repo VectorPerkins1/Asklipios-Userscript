@@ -21,6 +21,7 @@ The development loader has its own script name and update/download URLs. All DEV
 
 ## Daily overview checks
 
+- On a synthetic ward plan, mark one encounter with **Φιλοξενία ασθενή από Παθολογική** or **(Παθολογική)** beside the name. On refresh it should disappear from the overview, counts, individual chart reads and printout. Keep it in the main panel. Remove the badge and refresh to check that local notes return. Other hosting departments and diagnoses such as **παθολογικό κάταγμα** should stay visible.
 - The overview uses the admission date through the board date for both values of a trend. Without an admission date, it requires explicit current-stay mode. Test with a historical result, a current result, and a mismatched encounter.
 - The DEV loader includes `src/54-ward-labs.js`. A full refresh reads the clinic's `nursing-station-exams-all.php` view for the selected ward and Athens calendar day. The request uses only explicit navigation fields. If the response lacks usable results, a temporary frame can render the view once. The shared index is discarded after the refresh.
 - **ΑΜ Ασθενή** in this view corresponds to the encounter number on the board. Check reversed patient order, adjacent results with no identifier and conflicting birth dates. The reader compares values only inside a single encounter and its admission window. **Από συγκεντρωτικό** counts rows that used the shared page. The overview still reads the chart and nursing record for the rest of each row.
