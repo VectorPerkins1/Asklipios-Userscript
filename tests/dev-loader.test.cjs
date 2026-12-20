@@ -61,7 +61,10 @@ test('DEV loads the correct branch and matches the actual panel and overview ver
     const { app } = boot();
     assert.equal(app.devBuild.version, version);
     assert.ok(imports.every(url => url.pathname.includes('/develop/src/')));
-    for (const [file, module] of [['90-legacy-app.js', 'legacyApp'], ['54-ward-labs.js', 'wardLabs'], ['55-daily-overview.js', 'dailyOverview'], ['56-lab-check.js', 'labCheck']]) {
+    for (const [file, module] of [
+        ['90-legacy-app.js', 'legacyApp'], ['54-ward-labs.js', 'wardLabs'], ['55-daily-overview.js', 'dailyOverview'],
+        ['56-lab-check.js', 'labCheck'], ['57-order-trace.js', 'orderTrace'], ['58-order-recorder.js', 'orderRecorder']
+    ]) {
         const urls = imports.filter(url => url.pathname.endsWith('/' + file));
         assert.equal(urls.length, 1);
         assert.equal(urls[0].searchParams.get('v'), app.modules[module].version);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular (DEV)
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.18.0.10
+// @version      0.18.0.11
 // @description  Development build — test environment only
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -19,6 +19,8 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/54-ward-labs.js?v=0.18.0-dev.9
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.10
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/56-lab-check.js?v=0.18.0-dev.9
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/57-order-trace.js?v=0.18.0-dev.11
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/58-order-recorder.js?v=0.18.0-dev.11
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/45-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/46-clinical-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/26-medications-catalog.js?v=0.16.2-dev.1
@@ -31,6 +33,9 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
+// @grant        GM_getTab
+// @grant        GM_saveTab
+// @grant        unsafeWindow
 // Copyright ©   Papageorgoulis 2026
 // ==/UserScript==
 
@@ -39,7 +44,7 @@
 
     if (window !== window.top) return;
     const A = window.Asklipios;
-    const version = '0.18.0.10';
+    const version = '0.18.0.11';
     const expectedPanel = '0.18.0-dev.4';
     const expectedOverview = '0.18.0-dev.10';
     const conflict = 'Φορτώθηκαν δύο βοηθοί Asklipios. Στο Tampermonkey άφησε ενεργό μόνο το Asklipios Modular (DEV) και ανανέωσε τη σελίδα.';
@@ -69,6 +74,11 @@
                 '. Απαιτείται η έκδοση ' + expectedOverview + '. Εγκατάστησε ξανά το Asklipios Modular (DEV).');
         }
         if (replaced) warn(panel, 'duplicate', conflict);
+        if (A.modules?.orderRecorder?.version === '0.18.0-dev.11') {
+            A.orderRecorder.mount(panel);
+        } else {
+            warn(panel, 'recorder', 'Το καταγραφικό οδηγιών δεν φορτώθηκε. Ενημέρωσε το DEV και ανανέωσε τη σελίδα.');
+        }
 
         // A second userscript can replace the panel in another sandbox, in either order.
         const observer = new MutationObserver(() => {
