@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.18.0
+// @version      0.18.2
 // @description  Modular tools for the Asklipios hospital system
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -15,7 +15,6 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/35-data-registry.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/22-clinical-catalog.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/90-legacy-app.js?v=0.16.3
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/60-odigies.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/55-daily-overview.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/45-settings-ui.js?v=0.16.0
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/main/src/46-clinical-settings-ui.js?v=0.16.0
@@ -33,7 +32,8 @@
 (function () {
     'use strict';
 
-    console.log('Asklipios Modular loader 0.18.0 loaded');
+    // Temporarily omit src/60-odigies.js on main to hide the floating “Γραπτές οδηγίες” panel.
+    console.log('Asklipios Modular loader 0.18.2 loaded');
     console.log('Loaded modules:', window.Asklipios?.modules);
 })();
 
