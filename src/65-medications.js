@@ -90,6 +90,7 @@
     }
 
     function open(tab) {
+        if (A.careMedications?.active()) return alert('Υπάρχει ενεργή μεταφορά. Πάτησε «Τέλος» πριν ανοίξεις νέο προσχέδιο.');
         const ctx = getContext();
         if (active && !active.matches(ctx)) active.invalidate();
         if (ctx.error) return alert(ctx.error);
@@ -224,11 +225,13 @@
                 <div data-output hidden>
                     <div class="ap-bar"><h3>Ελεγμένο προσχέδιο · Δεν έχει καταχωρηθεί</h3>
                         <div class="ap-packs">
+                            <button type="button" class="ap-main" data-handoff hidden>Συνέχεια στις Οδηγίες Ιατρού</button>
                             <button type="button" data-select-extra hidden>Επιλογή μόνο πρόσθετων οδηγιών</button>
                             <button type="button" data-select>Επιλογή όλου του κειμένου</button>
                         </div>
                     </div>
-                    <p class="ap-hint">Η οριστική παραγγελία εμφανίζεται στους νοσηλευτές στα φάρμακα. Για γραπτή αναφορά άνοιξε τη φόρμα κειμένου του ασθενούς στον Ασκληπιό και πάτησε «Από παραγγελίες φαρμάκων». Έλεγξε το κείμενο και αποθήκευσέ το εκεί.</p>
+                    <p class="ap-hint" data-transfer-hint hidden>Άνοιξε το σωστό δελτίο στην ίδια καρτέλα. Η επιλογή σκευάσματος, η διάγνωση και η τελική αποστολή γίνονται στο Care. Οι πρόσθετες οδηγίες παραμένουν ξεχωριστό κείμενο. Η μεταφορά λήγει σε 15 λεπτά ή με πλήρη ανανέωση.</p>
+                    <p class="ap-hint">Για ξεχωριστή γραπτή αναφορά άνοιξε τη φόρμα κειμένου του ασθενούς και πάτησε «Από παραγγελίες φαρμάκων». Έλεγξε το κείμενο και αποθήκευσέ το εκεί.</p>
                     <textarea data-result readonly autocomplete="off" aria-label="Ελεγμένο κείμενο οδηγιών"></textarea>
                 </div>
             </div>
@@ -468,6 +471,22 @@
         }
         q('[data-select]').onclick = () => selectOutput(false);
         q('[data-select-extra]').onclick = () => selectOutput(true);
+        q('[data-handoff]').onclick = event => {
+            if (!event.isTrusted || busy || simulation || !reviewed || !checkContext()) return;
+            const latest=read();
+            if (latest.issue || !latest.rows.length || JSON.stringify(latest)!==reviewed) {
+                resetOutput();
+                status.textContent='Το προσχέδιο άλλαξε. Κάνε ξανά έλεγχο.';
+                return;
+            }
+            try {
+                const error=A.careMedications.begin(ctx,latest);
+                if (error) {status.textContent=error;return;}
+                teardown();
+            } catch {
+                status.textContent='Δεν άνοιξε η μεταφορά. Δεν έγινε αποστολή.';
+            }
+        };
         function onEdit() {
             if (review && !busy) closeReview();
             resetOutput();
@@ -589,6 +608,8 @@
                     reviewed = JSON.stringify(snapshot);
                     q('[data-result]').value = [...snapshot.rows.map(m => m.text), ...snapshot.general].join('\n');
                     q('[data-select-extra]').hidden = !snapshot.rows.length || !snapshot.general.length;
+                    const canTransfer=!simulation && snapshot.rows.length && A.careMedications?.begin;
+                    q('[data-handoff]').hidden=q('[data-transfer-hint]').hidden=!canTransfer;
                     q('[data-output]').hidden = false;
                     q('[data-output]').scrollIntoView({block:'nearest'});
                 }
@@ -606,5 +627,5 @@
 
     A.medications = { open: () => open('medications'), openInstructions: () => open('instructions') };
     A.modules = A.modules || {};
-    A.modules.medications = { loaded: true, version: '0.18.0' };
+    A.modules.medications = { loaded: true, version: '0.18.0-dev.12' };
 })();

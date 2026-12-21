@@ -5,11 +5,11 @@
     'use strict';
     if (window !== window.top) return;
     const A = window.Asklipios, T = A?.orderTrace;
-    const version = '0.18.0-dev.11';
-    if (T?.version !== version || A.orderRecorder) return;
+    const version = '0.18.0-dev.12';
+    if (T?.version !== '0.18.0-dev.11' || A.orderRecorder) return;
     const root = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
     const KEY = 'asklipiosDevOrders11';
-    const TTL = 15 * 60 * 1000, MAX = 600, SIZE = 500000;
+    const TTL = 15 * 60 * 1000, MAX = 1800, SIZE = 850000;
     const safely = fn => { try { return fn(); } catch { return undefined; } };
     const clamp = (n, max) => Number.isFinite(n) ? Math.min(max, Math.max(0, Math.round(n))) : 0;
     const privateRoute = path => /^\/(?:nursing|care)\/|^\/accountability\/diagnosis\//.test(path);
@@ -291,19 +291,50 @@
     function summarize(events) {
         const requests = events.filter(e => e.kind === 'request');
         const responses = new Map(events.filter(e => e.kind === 'response').map(e => [e.ref,e]));
-        const stages = [];
-        let lastCreateResponse = 0;
+        const stages = [], attempts = [];
+        const checks = new Map(), waiting = new Map();
+        const bodies = new Map(events.filter(e => e.kind === 'response-body').map(e => [e.ref,e]));
+        const count = v => Number.isSafeInteger(v?.length) && v.length >= 0 ? v.length : null;
         for (const e of requests) {
+            const answer = responses.get(e.seq);
             let stage;
-            if (e.path === editor && e.method === 'POST') stage = 'new-guide';
+            if (e.path === editor && e.method === 'POST') {
+                stage = 'new-guide';
+                checks.delete(e.view);
+                waiting.delete(e.view);
+            }
             if (e.path === editor && e.method === 'GET') {
-                stage = lastCreateResponse && e.seq > lastCreateResponse ? 'read-after-create' : 'read-list';
+                const pending = waiting.get(e.view);
+                stage = 'read-list';
+                if (pending && e.seq > pending.response && e.ms - pending.ms <= 120000) {
+                    stage = 'read-after-create';
+                    pending.attempt.listRequest = e.seq;
+                    waiting.delete(e.view);
+                }
             }
             if (e.path.startsWith('/pharmacy/') && e.method === 'POST') stage = 'pharmacy-post';
-            const answer = responses.get(e.seq);
+            if (e.path === '/pharmacy/check-interactions' && e.method === 'POST') {
+                checks.set(e.view,e);
+            }
             if (e.method === 'POST' && e.path === createOrder) {
                 stage = 'create-order';
-                lastCreateResponse = answer?.seq || 0;
+                const check = checks.get(e.view);
+                const checkResponse = responses.get(check?.seq);
+                const recent = checkResponse && checkResponse.seq < e.seq && e.ms-check.ms <= 120000;
+                const attempt = {
+                    request:e.seq, view:e.view, status:answer?.status ?? null,
+                    interactionRequest:recent ? check.seq : null,
+                    interactionStatus:recent ? checkResponse.status : null,
+                    medicineLines:count(e.body?.fields?.lines),
+                    scheduled:count((bodies.get(e.seq) || answer)?.body?.fields?.instructions),
+                    listRequest:null
+                };
+                attempts.push(attempt);
+                checks.delete(e.view);
+                waiting.delete(e.view);
+                if (answer?.status>=200 && answer.status<300) {
+                    waiting.set(e.view,{attempt,response:answer.seq,ms:e.ms});
+                }
             }
             if (stage) stages.push({stage, request:e.seq, response:answer?.seq || null, status:answer?.status ?? null});
         }
@@ -315,7 +346,7 @@
             unanswered:requests.filter(e => !responses.has(e.seq)).map(e => e.seq),
             timingsOnly:events.filter(e => e.kind === 'timing').length,
             readbacks:events.filter(e => e.readback).map(e => ({listRequest:e.ref,...e.readback})),
-            stages
+            stages,attempts
         };
     }
 
@@ -382,6 +413,11 @@
     }
     function start() {
         if (trace) return;
+        if (A.careMedications?.active()) {
+            const notice=contents?.querySelector('#notice');
+            if (notice) notice.textContent='Κλείσε πρώτα τη μεταφορά φαρμάκων. Οι δύο λειτουργίες είναι ξεχωριστές.';
+            return;
+        }
         trace = {version, started:Date.now(), events:[]};
         size = lastAction = 0;
         visible = true;
@@ -581,19 +617,20 @@
                 action('Μετακίνηση',() => { left = !left; position(); });
             } else {
                 const stats = summarize(trace.events);
-                const codes = stats.stages.filter(e => e.stage === 'create-order').map(e =>
-                    e.status == null ? 'χωρίς απόκριση' : e.status ? 'HTTP ' + e.status : 'σφάλμα δικτύου');
                 item('p',trace.reason === 'limit' ? 'Συμπληρώθηκε το όριο της αναφοράς.' :
                     trace.reason === 'timeout' ? 'Συμπληρώθηκαν 15 λεπτά.' : 'Η καταγραφή σταμάτησε.');
                 item('p',`Βήματα ${trace.events.length} · Αιτήματα ${stats.requests} · Αποκρίσεις ${stats.responses}`);
                 if (!stats.editorViews) item('p','Δεν εντοπίστηκε η φόρμα «Οδηγίες Ιατρού» στην ίδια καρτέλα.');
                 else if (!stats.requests) item('p',`Δεν καταγράφηκαν αναλυτικά αιτήματα. Καταγραφές μόνο χρόνου ${stats.timingsOnly}.`);
-                else item('p',`create-order · ${codes.join(', ') || 'δεν καταγράφηκε'}\nΑνάγνωση λίστας μετά το create-order · ${stats.stages.some(e=>e.stage==='read-after-create') ? 'ναι' : 'δεν καταγράφηκε'}`);
-                const lastSend = stats.stages.filter(e => e.stage === 'create-order').at(-1);
-                const latest = stats.readbacks.find(e => e.createRequest === lastSend?.request);
-                if (latest?.matched != null) {
-                    item('p',`Στην τελευταία αντιστοίχιση βρέθηκαν ${latest.matched} από ${latest.expected} νέες φαρμακευτικές οδηγίες στο ίδιο δελτίο.`);
-                } else if (codes.length) item('p','Δεν έγινε ασφαλής αντιστοίχιση με τη λίστα φαρμάκων.');
+                else if (!stats.attempts.length) item('p','Δεν καταγράφηκε αποστολή φαρμάκων (create-order).');
+                for (const [i,a] of stats.attempts.entries()) {
+                    const match = stats.readbacks.find(e => e.createRequest === a.request);
+                    const check = a.interactionStatus ? 'HTTP '+a.interactionStatus : 'χωρίς επιβεβαίωση';
+                    const code = a.status ? 'HTTP '+a.status : 'χωρίς επιβεβαίωση';
+                    const result = match?.matched != null ? `${match.matched}/${match.expected} χορηγήσεις στο ίδιο δελτίο` :
+                        a.listRequest ? 'Η λίστα ζητήθηκε χωρίς επαληθευμένη αντιστοίχιση.' : 'Δεν καταγράφηκε επανέλεγχος.';
+                    item('p',`${i+1}. Γραμμές ${a.medicineLines??'—'} · Έλεγχος αλληλεπιδράσεων ${check}\ncreate-order · ${code} · ${result}`);
+                }
                 item('p','Το HTTP δεν επιβεβαιώνει παραλαβή από νοσηλευτή. Έλεγξε το JSON πριν το μοιραστείς. Η τοπική αναφορά διαγράφεται σε 15 λεπτά από τη διακοπή.');
                 action('Λήψη JSON',() => download(doc),'main');
                 action('Προβολή JSON',() => {
@@ -619,7 +656,8 @@
             const seconds = Math.floor(age()/1000);
             const found = Array.from(views.values()).some(v => v.screen === 'orders');
             paint('title',`● REC · Οδηγίες Ιατρού · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} / 15:00`);
-            paint('counts',`Βήματα ${trace.events.length} · Αιτήματα ${stats.requests} · Αποκρίσεις ${stats.responses} · Σημεία ${trace.events.filter(e=>e.kind==='marker').length}`);
+            paint('counts',`Βήματα ${trace.events.length}/${MAX} · Αιτήματα ${stats.requests} · Αποκρίσεις ${stats.responses} · Σημεία ${trace.events.filter(e=>e.kind==='marker').length}`);
+            if (tab && (trace.events.length >= MAX*0.9 || size >= SIZE*0.9)) paint('notice','Πλησιάζει το όριο. Ολοκλήρωσε την αναφορά πριν από νέα καταγραφή.');
             paint('progress',found ? (stats.requests ? 'Η φόρμα είναι ενεργή.' : 'Βρέθηκε η φόρμα. Αναμονή αιτήματος…') :
                 'Άνοιξε τις «Οδηγίες Ιατρού» στην ίδια καρτέλα.');
         }
@@ -633,7 +671,7 @@
         if (trace) { save(); return; }
         if (!tab[KEY]) return;
         const old = safely(() => JSON.parse(tab[KEY]));
-        if (old?.version !== version || !Number.isFinite(old.started) || old.started > Date.now()
+        if (![version,'0.18.0-dev.11'].includes(old?.version) || !Number.isFinite(old.started) || old.started > Date.now()
             || !Array.isArray(old.events) || old.events.length > MAX || tab[KEY].length > SIZE + 512
             || (old.reason && !Number.isFinite(old.ended))) {
             save();
@@ -673,7 +711,7 @@
     });
     window.addEventListener('pageshow',e => { if (e.persisted) safely(resume); });
 
-    A.orderRecorder = { mount };
+    A.orderRecorder = { mount, active:()=>!!active(), readback };
     A.modules.orderRecorder = { version, loaded:true };
     safely(resume);
 })();

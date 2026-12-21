@@ -1,4 +1,4 @@
-/* Asklipios 0.18.0. Link a written note to existing medication orders.
+/* Asklipios DEV. Link a written note to existing medication orders.
    R86/R100 are reads. This module never creates a pharmacy order, posts a note,
    changes its status, or submits a form. No cookies, notes or orders are logged. */
 (function () {
@@ -68,10 +68,12 @@
     }
     const sameTarget = (a,b) => !!b && a.doc===b.doc && a.form===b.form && a.field===b.field && a.submit===b.submit &&
         a.url===b.url && a.scope.encounter===b.scope.encounter && a.scope.ward===b.scope.ward;
-    // Values of the status codes were masked by the recorder. Show both source
-    // statuses for clinician review. Never infer that a record is signed.
+    // Both a new empty guide and the scheduled administrations read back
+    // after create-order can be PENDING. A batch is evidence for review only.
+    const pendingStatus = s => compact(s).toUpperCase()==='PENDING';
     const unavailable = s => !compact(s) ||
-        /cancel|void|inactive|discontinu|reject|draft|deleted|suspend|pending|ακυρ|απορρι|προχειρ|διακοπ|ανενεργ|διαγραφ|σε αναμονη/.test(norm(s));
+        /cancel|void|inactive|discontinu|reject|draft|deleted|suspend|ακυρ|απορρι|προχειρ|διακοπ|ανενεργ|διαγραφ|σε αναμονη/.test(norm(s)) ||
+        (!pendingStatus(s) && /pending/.test(norm(s)));
     function fromOrders(data,scope,date) {
         if (!Array.isArray(data) || !id(scope.encounter) || !id(scope.ward) || !date || day(date)!==date)
             throw Error('shape');
@@ -89,11 +91,14 @@
                     const name=compact(m.medicine_name), med=id(m.medicine_id), ref=id(m.medication_instruction_id);
                     const status=compact(m.status), scheduled=day(m.scheduled_date);
                     const grouped=day(group.date);
+                    const batch=compact(m.batch_number);
+                    const pending=pendingStatus(orderStatus)||pendingStatus(status);
                     if (!scheduled || (grouped && grouped!==scheduled) || !name || !ref || !med ||
+                        (pending && (!batch || /^(?:0+|-|null|undefined)$/i.test(batch) || !grouped)) ||
                         unavailable(orderStatus) || unavailable(status)) { skipped++; continue; }
                     if (scheduled!==date) continue;
                     const entry = {
-                        ref,orderId,med,name,status,orderStatus,date,route:compact(m.route_name),
+                        ref,orderId,med,name,status,orderStatus,date,batch,pending,route:compact(m.route_name),
                         code:compact(m.medicine_code),doctor:compact(order.doctor_id),
                         comments:compact(m.comments),orderUpdate:compact(order.updated_at),update:compact(m.updated_at),
                         time:compact(m.scheduled_time),dose:typeof m.medicine_dosage==='number'?m.medicine_dosage:null,
@@ -269,7 +274,7 @@
             const r=draft();
             q('[data-preview]').textContent=r.error||r.text;
             q('[data-attestation]').textContent=selected().length?
-                'Έλεγξα τον ασθενή, την ημερομηνία, την οριστική αποστολή και την ισχύ κάθε επιλεγμένης παραγγελίας. Η αναφορά δεν έχει ήδη γραφτεί.':
+                'Έλεγξα στο Care τον ασθενή, την ημερομηνία, την οριστική αποστολή και την ισχύ κάθε επιλεγμένης παραγγελίας. Η αναφορά δεν έχει ήδη γραφτεί.':
                 'Έλεγξα τον ασθενή και τις γραπτές οδηγίες.';
             apply.disabled=pending||!ok.checked||!!r.error;
             ok.disabled=pending||!!r.error;
@@ -288,6 +293,11 @@
                 const label=el('label'),box=el('input'),body=el('div');
                 box.type='checkbox';label.className='aw-entry';
                 body.append(el('b',group.name));
+                if(group.entries.some(e=>e.pending)) {
+                    const warning=el('span','PENDING · Επιβεβαίωσε την οριστική αποστολή στο Care πριν επιλέξεις την αναφορά.');
+                    warning.style.cssText='font-weight:bold;color:#854400';
+                    body.append(warning);
+                }
                 const details=new Set(group.entries.map(e=>[
                     e.route, e.time, 'Παραγγελία '+e.orderId+' · '+e.orderStatus,
                     'Κατάσταση γραμμής · '+e.status
@@ -441,7 +451,7 @@
     scan();
     const timer=window.document && !localDemo ? setInterval(scan,950) : null;
     A.modules=A.modules||{};
-    A.modules.writtenInstructions={version:'0.18.0',loaded:true,stop(){
+    A.modules.writtenInstructions={version:'0.18.0-dev.12',loaded:true,stop(){
         if(timer!=null)clearInterval(timer);
         for(const x of mounted.values())x.dispose();
     }};

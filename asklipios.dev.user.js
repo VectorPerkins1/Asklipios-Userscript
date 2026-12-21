@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Asklipios Modular (DEV)
 // @namespace    https://github.com/VectorPerkins1/Asklipios-Userscript
-// @version      0.18.0.11
+// @version      0.18.0.12
 // @description  Development build — test environment only
 // @match        *://care.ghl.medical:51021/*
 // @match        *://10.136.33.126:51021/*
@@ -20,13 +20,14 @@
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/55-daily-overview.js?v=0.18.0-dev.10
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/56-lab-check.js?v=0.18.0-dev.9
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/57-order-trace.js?v=0.18.0-dev.11
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/58-order-recorder.js?v=0.18.0-dev.11
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/58-order-recorder.js?v=0.18.0-dev.12
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/45-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/46-clinical-settings-ui.js?v=0.16.0-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/26-medications-catalog.js?v=0.16.2-dev.1
 // @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/64-nursing-plan.js?v=0.17.0-dev.1
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/65-medications.js?v=0.18.0-dev.1
-// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/66-written-instructions.js?v=0.18.0-dev.1
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/67-care-medications.js?v=0.18.0-dev.12
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/65-medications.js?v=0.18.0-dev.12
+// @require      https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/src/66-written-instructions.js?v=0.18.0-dev.12
 // @updateURL    https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/asklipios.dev.user.js
 // @downloadURL  https://raw.githubusercontent.com/VectorPerkins1/Asklipios-Userscript/develop/asklipios.dev.user.js
 // @run-at       document-idle
@@ -44,7 +45,7 @@
 
     if (window !== window.top) return;
     const A = window.Asklipios;
-    const version = '0.18.0.11';
+    const version = '0.18.0.12';
     const expectedPanel = '0.18.0-dev.4';
     const expectedOverview = '0.18.0-dev.10';
     const conflict = 'Φορτώθηκαν δύο βοηθοί Asklipios. Στο Tampermonkey άφησε ενεργό μόνο το Asklipios Modular (DEV) και ανανέωσε τη σελίδα.';
@@ -74,10 +75,13 @@
                 '. Απαιτείται η έκδοση ' + expectedOverview + '. Εγκατάστησε ξανά το Asklipios Modular (DEV).');
         }
         if (replaced) warn(panel, 'duplicate', conflict);
-        if (A.modules?.orderRecorder?.version === '0.18.0-dev.11') {
+        if (A.modules?.orderRecorder?.version === '0.18.0-dev.12') {
             A.orderRecorder.mount(panel);
         } else {
             warn(panel, 'recorder', 'Το καταγραφικό οδηγιών δεν φορτώθηκε. Ενημέρωσε το DEV και ανανέωσε τη σελίδα.');
+        }
+        if (['medications','careMedications','writtenInstructions'].some(k=>A.modules?.[k]?.version!=='0.18.0-dev.12')) {
+            warn(panel,'medications','Η μεταφορά φαρμάκων δεν φορτώθηκε πλήρως. Ενημέρωσε το Asklipios Modular (DEV).');
         }
 
         // A second userscript can replace the panel in another sandbox, in either order.

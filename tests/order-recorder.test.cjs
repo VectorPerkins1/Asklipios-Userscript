@@ -25,7 +25,7 @@ function setup(extra={}) {
     const events = [];
     function emit(kind,details) {
         const seq = events.length+1;
-        events.push({seq,kind,...details});
+        events.push({seq,ms:seq*5,view:1,kind,...details});
         return seq;
     }
     return {window, doc, T, codec:T.create(), emit, events, ...window.testing};
@@ -281,4 +281,32 @@ test('medication readback matches only the same order, ignores duplicates and le
     safe(events);
     assert.doesNotMatch(JSON.stringify(events),/990044|990055|777123/);
     close();
+});
+
+test('one multi-line send can produce many administrations, and later reads stay local to their own view', () => {
+    const {emit,events,summarize} = setup();
+    const check = emit('request',{method:'POST',path:'/pharmacy/check-interactions'});
+    emit('response',{ref:check,status:200});
+    const send = emit('request',{method:'POST',path:editor+'/:id/create-order',body:{fields:{lines:{length:3}}}});
+    emit('response',{ref:send,status:201,body:{fields:{instructions:{length:25}}}});
+    emit('request',{method:'GET',path:editor,view:2});
+    const list = emit('request',{method:'GET',path:editor});
+    emit('response',{ref:list,status:200,readback:{createRequest:send,expected:25,matched:25,textGroups:0}});
+    emit('request',{method:'GET',path:editor});
+    const summary=summarize(events);
+    assert.deepEqual(json(summary.stages.map(e=>e.stage)),['pharmacy-post','create-order','read-list','read-after-create','read-list']);
+    assert.deepEqual(json(summary.attempts),[{request:send,view:1,status:201,interactionRequest:check,interactionStatus:200,
+        medicineLines:3,scheduled:25,listRequest:list}]);
+});
+test('a session can pass 600 steps, then stops at the documented cap', () => {
+    const tasks=[];
+    const S=setup({setTimeout:fn=>{tasks.push(fn);return tasks.length;},clearTimeout(){}});
+    S.start();
+    for(let i=1;i<=1800;i++) assert.equal(S.record('marker'),i);
+    assert.equal(S.record('marker'),undefined);
+    tasks.shift()();
+    const done=JSON.parse(S.report());
+    assert.equal(done.events.length,1800);
+    assert.equal(done.reason,'limit');
+    S.reset();
 });
